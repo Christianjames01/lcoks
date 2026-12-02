@@ -497,3 +497,88 @@ describe('card photos (v1.0.18) → attachments', () => {
     expect(v.listAttachments('c1')).toHaveLength(2);
   });
 });
+
+describe('recovery key & password reset', () => {
+  it('sets up a recovery key and resets a forgotten password without losing any data or attachments', async () => {
+    const v = await newVault();
+    const entry = await addBank(v);
+    const attRes = await v.addAttachment(entry.id, {
+      name: 'id.txt',
+      mime: 'text/plain',
+      data: Buffer.from('important-attachment-bytes').toString('base64')
+    });
+    expect(attRes.status).toBe('added');
+    const attId = attRes.status === 'added' ? attRes.attachment.id : '';
+    await v.saveTransaction({ kind: 'expense', amount: 25000, category: 'food', note: 'Lunch', date: '2026-10-15' });
+    await v.saveEvents(
+      [{ title: 'Pay bill', notes: '', location: '', category: 'other', allDay: true, start: '2026-10-20', startTime: '', end: '2026-10-20', endTime: '', reminders: [], repeat: null, exdates: [], done: [], acks: [], snoozes: [] }],
+      []
+    );
+    await v.saveTasks([{ title: 'Renew ID', description: '', notes: '', due: '2026-10-25', dueTime: '', priority: 'high', category: 'other', reminder: null, repeat: null, completed: false, completedAt: null, history: [], acks: [] }], []);
+
+    await expect(v.setupRecoveryKey('wrong-password')).rejects.toThrow();
+    expect(await v.hasRecoveryKey()).toBe(false);
+
+    const rk = await v.setupRecoveryKey(PW);
+    expect(rk).toMatch(/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){7}$/);
+    expect(await v.hasRecoveryKey()).toBe(true);
+
+    const recRaw = await fs.readFile(path.join(path.dirname(file), 'recovery.vault'), 'utf8');
+    expect(recRaw).not.toContain(PW);
+    expect(recRaw).not.toContain(SECRET);
+
+    v.lock();
+    const wrongRk = rk.slice(0, -1) + (rk.endsWith('2') ? '3' : '2');
+    await expect(v.resetPasswordWithRecovery(wrongRk, 'Brand-New-Master-Pass-99!', 'new hint')).rejects.toMatchObject({ code: 'RECOVERY_FAILED' });
+    expect(v.isUnlocked).toBe(false);
+
+    // Accept lowercase without hyphens and reset password while keeping all data.
+    const nextPw = 'Brand-New-Master-Pass-99!';
+    await v.resetPasswordWithRecovery(rk.toLowerCase().replace(/-/g, ' '), nextPw, 'new hint');
+    expect(v.isUnlocked).toBe(true);
+    expect(await v.getHint()).toBe('new hint');
+    expect(v.snapshot().entries).toHaveLength(1);
+    expect(v.getSecret(entry.id, 'password')).toBe(SECRET);
+    expect(Buffer.from(await v.readAttachment(entry.id, attId), 'base64').toString()).toBe('important-attachment-bytes');
+    expect(v.snapshot().transactions).toHaveLength(1);
+    expect(v.snapshot().events).toHaveLength(1);
+    expect(v.snapshot().tasks).toHaveLength(1);
+
+    // Old password no longer works; new password works; recovery key still works.
+    v.lock();
+    await expect(v.unlock(PW)).rejects.toMatchObject({ code: 'UNLOCK_FAILED' });
+    await v.unlock(nextPw);
+    v.lock();
+    await v.resetPasswordWithRecovery(rk, 'Third-Master-Pass-2026!', null);
+    v.lock();
+    await v.unlock('Third-Master-Pass-2026!');
+    expect(v.getSecret(entry.id, 'password')).toBe(SECRET);
+  });
+
+  it('rejects tampered recovery files and clears stale recovery on password change or disable', async () => {
+    const v = await newVault();
+    const rk = await v.setupRecoveryKey(PW);
+    const recPath = path.join(path.dirname(file), 'recovery.vault');
+    const original = await fs.readFile(recPath, 'utf8');
+
+    // Tamper KDF iterations -> GCM AAD check must fail.
+    const tampered = JSON.parse(original);
+    tampered.kdf.iterations = 2;
+    await fs.writeFile(recPath, JSON.stringify(tampered));
+    v.lock();
+    await expect(v.resetPasswordWithRecovery(rk, 'Another-Master-Pass-88!', null)).rejects.toMatchObject({ code: 'RECOVERY_FAILED' });
+
+    // Restore valid recovery file, unlock, and verify changePassword clears stale recovery.
+    await fs.writeFile(recPath, original);
+    await v.unlock(PW);
+    await v.changePassword(PW, 'Changed-Master-Pass-77!', null);
+    expect(await v.hasRecoveryKey()).toBe(false);
+
+    // Re-enable and disable explicitly.
+    await v.setupRecoveryKey('Changed-Master-Pass-77!');
+    expect(await v.hasRecoveryKey()).toBe(true);
+    await expect(v.disableRecoveryKey('nope')).rejects.toThrow();
+    await v.disableRecoveryKey('Changed-Master-Pass-77!');
+    expect(await v.hasRecoveryKey()).toBe(false);
+  });
+});

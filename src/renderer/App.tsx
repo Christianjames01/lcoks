@@ -42,7 +42,7 @@ export function App() {
       <TitleBar />
       {screen === 'welcome' && <Welcome onCreate={() => setScreen('setup')} onRestored={refresh} />}
       {screen === 'setup' && <Setup onBack={() => setScreen('welcome')} onCreated={refresh} />}
-      {screen === 'locked' && <Unlock hasHint={state?.hasHint ?? false} onUnlocked={onUnlocked} />}
+      {screen === 'locked' && <Unlock hasHint={state?.hasHint ?? false} hasRecoveryKey={state?.hasRecoveryKey ?? false} onUnlocked={onUnlocked} />}
     </>
   );
 }

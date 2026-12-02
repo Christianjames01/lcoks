@@ -759,6 +759,17 @@ export function validateNewMasterPassword(pw: unknown, field = 'password'): stri
   return v;
 }
 
+const RECOVERY_KEY_RE = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{32}$/;
+
+export function validateRecoveryKey(v: unknown, field = 'recoveryKey'): string {
+  if (typeof v !== 'string') throw new ValidationError(field, 'Enter your recovery key.');
+  const clean = v.replace(/[\s-]+/g, '').toUpperCase();
+  if (!RECOVERY_KEY_RE.test(clean)) {
+    throw new ValidationError(field, 'Enter the full 32-character recovery key.');
+  }
+  return clean;
+}
+
 /**
  * The built-in "Wi-Fi" category was replaced by "Others". Old Wi-Fi items are
  * converted on load without losing data: network name → Name, password kept,

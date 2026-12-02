@@ -398,6 +398,7 @@ export type AppStatus = 'no-vault' | 'locked' | 'unlocked';
 export interface AppState {
   status: AppStatus;
   hasHint: boolean;
+  hasRecoveryKey: boolean;
   platform: string;
   version: string;
 }

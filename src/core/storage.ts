@@ -3,6 +3,7 @@
 // src/mobile/nativeStorage.ts). All files live in ONE private vault folder:
 //
 //   vault.vault        the encrypted vault (JSON, see core/crypto.ts)
+//   recovery.vault     optional wrapped vault key encrypted under a recovery key
 //   att-<id>.att       one encrypted attachment (base64 of nonce‖ciphertext‖tag)
 //   att-<id>.new       attachment re-encrypted during a password change (transient)
 //   inbox.pub          public key for adding expenses while locked (see core/inbox.ts)
@@ -30,6 +31,7 @@ export interface VaultStorage {
 }
 
 export const VAULT_FILE = 'vault.vault';
+export const RECOVERY_FILE = 'recovery.vault';
 export const attachmentFile = (id: string) => `att-${id}.att`;
 export const pendingAttachmentFile = (id: string) => `att-${id}.new`;
 export const INBOX_PUB_FILE = 'inbox.pub';
@@ -38,7 +40,7 @@ export const INBOX_META_FILE = 'inbox.meta';
 export const inboxFile = (id: string) => `inbox-${id}.box`;
 export const INBOX_FILE = /^inbox-([A-Za-z0-9-]{8,64})\.box$/;
 /** Every file name the vault folder may hold. */
-export const VAULT_FILE_NAMES = /^(vault\.vault|att-[A-Za-z0-9-]{8,64}\.(att|new)|inbox\.(pub|meta)|inbox-[A-Za-z0-9-]{8,64}\.box)$/;
+export const VAULT_FILE_NAMES = /^(vault\.vault|recovery\.vault|att-[A-Za-z0-9-]{8,64}\.(att|new)|inbox\.(pub|meta)|inbox-[A-Za-z0-9-]{8,64}\.box)$/;
 const STORAGE_NAME = VAULT_FILE_NAMES;
 
 /** Every storage implementation accepts only these names (no paths, no traversal). */

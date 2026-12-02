@@ -20,6 +20,8 @@ export const NONCE_LENGTH = 12;
 export const TAG_LENGTH = 16;
 export const SALT_LENGTH = 32;
 export const FILE_FORMAT = 'VAULTLOCKS';
+export const RECOVERY_FORMAT = 'VAULTLOCKS-RECOVERY';
+export const RECOVERY_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const FILE_VERSION = 1;
 export const MAX_HINT_LENGTH = 200;
 /** Backups include attachments; ~500 MB is close to the largest string JS engines handle. */
@@ -311,4 +313,110 @@ export async function openFile(file: ParsedFile, key: CryptoKey): Promise<string
   } finally {
     wipe(plain);
   }
+}
+
+// ------------------------------------------------------------ recovery key ---
+
+export interface RecoveryFile {
+  createdAt: string;
+  kdf: KdfParams;
+  blob: Uint8Array;
+}
+
+/** Generate a 160-bit recovery key formatted as 8 groups of 4 unambiguous Base32 chars. */
+export function generateRecoveryKey(): string {
+  const bytes = randomBytes(20);
+  try {
+    let bits = 0;
+    let buffer = 0;
+    let raw = '';
+    for (let i = 0; i < bytes.length; i++) {
+      buffer = (buffer << 8) | bytes[i]!;
+      bits += 8;
+      while (bits >= 5) {
+        bits -= 5;
+        raw += RECOVERY_ALPHABET[(buffer >> bits) & 31]!;
+      }
+    }
+    return raw.match(/.{1,4}/g)!.join('-');
+  } finally {
+    wipe(bytes);
+  }
+}
+
+function recoveryAad(createdAt: string, kdf: KdfParams): string {
+  return JSON.stringify([
+    RECOVERY_FORMAT,
+    FILE_VERSION,
+    createdAt,
+    kdf.name,
+    kdf.memoryKiB,
+    kdf.iterations,
+    kdf.parallelism,
+    toB64(kdf.salt)
+  ]);
+}
+
+/** Wrap the raw vault AES key under an Argon2id key derived from the normalized recovery key. */
+export async function buildRecoveryFile(rawVaultKey: Uint8Array, normalizedRecoveryKey: string, createdAt: string): Promise<string> {
+  const kdf = newKdfParams();
+  const wrapKey = await deriveKey(normalizedRecoveryKey, kdf);
+  const blob = await sealBytes(wrapKey, rawVaultKey, recoveryAad(createdAt, kdf));
+  return JSON.stringify(
+    {
+      format: RECOVERY_FORMAT,
+      version: FILE_VERSION,
+      createdAt,
+      kdf: {
+        name: kdf.name,
+        memoryKiB: kdf.memoryKiB,
+        iterations: kdf.iterations,
+        parallelism: kdf.parallelism,
+        salt: toB64(kdf.salt)
+      },
+      blob: toB64(blob)
+    },
+    null,
+    2
+  );
+}
+
+export function parseRecoveryFile(raw: string): RecoveryFile {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 16_384) throw new CryptoError('INVALID_FORMAT');
+  let doc: any;
+  try {
+    doc = JSON.parse(raw);
+  } catch {
+    throw new CryptoError('INVALID_FORMAT');
+  }
+  const bad = () => new CryptoError('INVALID_FORMAT');
+  if (!doc || typeof doc !== 'object' || doc.format !== RECOVERY_FORMAT || doc.version !== FILE_VERSION) throw bad();
+  if (typeof doc.createdAt !== 'string' || doc.createdAt.length > 64) throw bad();
+  const { kdf } = doc;
+  if (!kdf || kdf.name !== 'argon2id') throw bad();
+  for (const k of ['memoryKiB', 'iterations', 'parallelism']) if (!Number.isInteger(kdf[k])) throw bad();
+  const parsedKdf: KdfParams = {
+    name: 'argon2id',
+    memoryKiB: kdf.memoryKiB,
+    iterations: kdf.iterations,
+    parallelism: kdf.parallelism,
+    salt: fromB64(kdf.salt, 128)
+  };
+  validateKdfParams(parsedKdf);
+  return {
+    createdAt: doc.createdAt,
+    kdf: parsedKdf,
+    blob: fromB64(doc.blob, 4096)
+  };
+}
+
+/** Unwrap the raw vault AES key using the normalized recovery key. Caller must wipe() the result. */
+export async function openRecoveryFile(file: RecoveryFile, normalizedRecoveryKey: string): Promise<Uint8Array> {
+  const wrapKey = await deriveKey(normalizedRecoveryKey, file.kdf);
+  const raw = await openBytes(wrapKey, file.blob, recoveryAad(file.createdAt, file.kdf));
+  if (raw.length !== KEY_LENGTH) {
+    wipe(raw);
+    throw new CryptoError('AUTH_FAILED');
+  }
+  return raw;
 }

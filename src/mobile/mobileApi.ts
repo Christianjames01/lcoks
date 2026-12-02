@@ -212,6 +212,7 @@ export function createMobileApi(native: NativeVault): VaultApi {
         return {
           status: vault.isUnlocked ? 'unlocked' : exists ? 'locked' : 'no-vault',
           hasHint: exists ? (await vault.getHint()) !== null : false,
+          hasRecoveryKey: exists ? await vault.hasRecoveryKey() : false,
           platform: 'android',
           version
         };
@@ -289,6 +290,15 @@ export function createMobileApi(native: NativeVault): VaultApi {
           await vault.changePassword(validateMasterPassword(cur, 'current'), validateMasterPassword(next, 'next'), hint);
           // The wrapped key belongs to the old password: require re-enrollment.
           await quick.disableAll();
+        }),
+      hasRecoveryKey: () => wrap(() => vault.hasRecoveryKey()),
+      setupRecoveryKey: (pw) => wrap(() => vault.setupRecoveryKey(validateMasterPassword(pw))),
+      disableRecoveryKey: (pw) => wrap(() => vault.disableRecoveryKey(validateMasterPassword(pw))),
+      resetPasswordWithRecovery: (rk, next, hint) =>
+        wrap(async () => {
+          await vault.resetPasswordWithRecovery(rk, next, hint);
+          await quick.disableAll();
+          unlocked();
         })
     },
     vault: {

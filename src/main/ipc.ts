@@ -83,6 +83,7 @@ export function registerIpc(d: IpcDeps): void {
     return {
       status: d.vault.isUnlocked ? 'unlocked' : exists ? 'locked' : 'no-vault',
       hasHint: exists ? (await d.vault.getHint()) !== null : false,
+      hasRecoveryKey: exists ? await d.vault.hasRecoveryKey() : false,
       platform: process.platform,
       version: app.getVersion()
     };
@@ -138,6 +139,21 @@ export function registerIpc(d: IpcDeps): void {
     const nxt = validateMasterPassword(next, 'next');
     await d.vault.changePassword(cur, nxt, typeof hint === 'string' ? hint : null);
     log('vault.password_changed');
+  });
+  handle('auth.hasRecoveryKey', () => d.vault.hasRecoveryKey());
+  handle('auth.setupRecoveryKey', async (password: unknown) => {
+    const rk = await d.vault.setupRecoveryKey(validateMasterPassword(password));
+    log('vault.recovery_enabled');
+    return rk;
+  });
+  handle('auth.disableRecoveryKey', async (password: unknown) => {
+    await d.vault.disableRecoveryKey(validateMasterPassword(password));
+    log('vault.recovery_disabled');
+  });
+  handle('auth.resetPasswordWithRecovery', async (recoveryKey: unknown, next: unknown, hint: unknown) => {
+    await d.vault.resetPasswordWithRecovery(recoveryKey, next, typeof hint === 'string' ? hint : null);
+    log('vault.password_reset_recovery');
+    d.onUnlocked();
   });
 
   // ---------------------------------------------------------------- vault ----

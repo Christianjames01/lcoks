@@ -9,6 +9,7 @@ import {
   Scale,
   CircleAlert,
   CircleCheck,
+  Copy,
   CopyCheck,
   Database,
   EyeOff,
@@ -21,6 +22,7 @@ import {
   Pencil,
   Plus,
   Shield,
+  ShieldCheck,
   Sparkles,
   Trash,
   Trash2,
@@ -207,6 +209,14 @@ function AccentPicker({ value, onChange }: { value: AccentColor; onChange: (v: A
 
 function SecurityTab({ settings, update, onGenerator }: { settings: VaultSettings; update: (p: Partial<VaultSettings>) => Promise<void>; onGenerator: () => void }) {
   const [changing, setChanging] = useState(false);
+  const [hasRecovery, setHasRecovery] = useState<boolean | null>(null);
+  const [recoveryMode, setRecoveryMode] = useState<'setup' | 'disable' | null>(null);
+  const refreshRecovery = () => {
+    void api.auth.hasRecoveryKey().then((r) => r.ok && setHasRecovery(r.value));
+  };
+  useEffect(() => {
+    refreshRecovery();
+  }, []);
   const gen = settings.generator;
   const setGen = (patch: Partial<VaultSettings['generator']>) => {
     const next = { ...gen, ...patch };
@@ -221,6 +231,25 @@ function SecurityTab({ settings, update, onGenerator }: { settings: VaultSetting
           <button type="button" className="btn sm" onClick={() => setChanging(true)}>
             <KeyRound size={14} aria-hidden /> {tr("Change…")}
           </button>
+        </Setting>
+        <Setting
+          title={tr("Recovery key")}
+          desc={
+            hasRecovery
+              ? tr("Enabled. You can reset a forgotten master password from the lock screen without erasing your vault.")
+              : tr("Create a 32-character recovery key so you can reset a forgotten password without losing data.")
+          }
+        >
+          <div className="row-flex">
+            <button type="button" className="btn sm" onClick={() => setRecoveryMode('setup')}>
+              <ShieldCheck size={14} aria-hidden /> {hasRecovery ? tr("New key…") : tr("Create…")}
+            </button>
+            {hasRecovery && (
+              <button type="button" className="btn sm" onClick={() => setRecoveryMode('disable')}>
+                {tr("Turn off")}
+              </button>
+            )}
+          </div>
         </Setting>
       </Group>
 
@@ -308,7 +337,25 @@ function SecurityTab({ settings, update, onGenerator }: { settings: VaultSetting
           </button>
         </Setting>
       </Group>
-      {changing && <ChangePasswordDialog onClose={() => setChanging(false)} />}
+      {changing && (
+        <ChangePasswordDialog
+          onClose={() => {
+            setChanging(false);
+            refreshRecovery();
+          }}
+        />
+      )}
+      {recoveryMode && (
+        <RecoveryKeyDialog
+          mode={recoveryMode}
+          hadKey={!!hasRecovery}
+          onClose={() => setRecoveryMode(null)}
+          onChanged={() => {
+            setRecoveryMode(null);
+            refreshRecovery();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -467,11 +514,133 @@ function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
           <input id="cp-hint" className="input" value={hint} maxLength={200} onChange={(e) => setHint(e.target.value)} autoComplete="off" />
           {err('hint')}
         </div>
+        <p className="help-text" style={{ marginTop: 0 }}>
+          {tr("Changing your master password turns off quick unlock and clears any previous recovery key until you create a new one.")}
+        </p>
         {errors.form && (
           <div className="notice strong" role="alert">
             <CircleAlert size={16} aria-hidden /> {errors.form}
           </div>
         )}
+        <button type="submit" hidden aria-hidden tabIndex={-1} />
+      </form>
+    </Dialog>
+  );
+}
+
+function RecoveryKeyDialog({
+  mode,
+  hadKey,
+  onClose,
+  onChanged
+}: {
+  mode: 'setup' | 'disable';
+  hadKey: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const [password, setPassword] = useState('');
+  const [generated, setGenerated] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!password) {
+      setError('Enter your current master password.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      if (mode === 'disable') {
+        await unwrap(api.auth.disableRecoveryKey(password));
+        setPassword('');
+        toast(tr("Recovery key turned off."));
+        onChanged();
+      } else {
+        const rk = await unwrap(api.auth.setupRecoveryKey(password));
+        setPassword('');
+        setGenerated(rk);
+        setBusy(false);
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+
+  const copyKey = async () => {
+    if (!generated) return;
+    try {
+      const { seconds } = await unwrap(api.vault.copyText(generated));
+      toast(tr("Copied. Clipboard clears in {0}s.", [seconds]));
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  };
+
+  if (generated) {
+    return (
+      <Dialog
+        title={tr("Save your recovery key")}
+        onClose={onChanged}
+        footer={
+          <button type="button" className="btn primary" onClick={onChanged}>
+            {tr("Done")}
+          </button>
+        }
+      >
+        <p className="help-text" style={{ marginTop: 0, marginBottom: 14 }}>
+          {tr("Save this key somewhere safe outside this vault. It is shown only once and lets you reset a forgotten master password without erasing your data.")}
+        </p>
+        <div className="notice" style={{ alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <code className="mono selectable" style={{ fontSize: 13.5, wordBreak: 'break-all', color: 'var(--fg)' }}>
+            {generated}
+          </code>
+          <button type="button" className="btn sm" onClick={() => void copyKey()}>
+            <Copy size={14} aria-hidden /> {tr("Copy")}
+          </button>
+        </div>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      title={mode === 'disable' ? tr("Turn off recovery key") : hadKey ? tr("Create new recovery key") : tr("Create recovery key")}
+      onClose={onClose}
+      busy={busy}
+      size="narrow"
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            {tr("Cancel")}
+          </button>
+          <button type="button" className={`btn ${mode === 'disable' ? 'danger' : 'primary'}`} onClick={() => void submit()} disabled={busy}>
+            {busy && <span className="spinner" aria-hidden />} {mode === 'disable' ? tr("Turn off") : tr("Continue")}
+          </button>
+        </>
+      }
+    >
+      <form onSubmit={submit}>
+        <p className="help-text" style={{ marginTop: 0, marginBottom: 14 }}>
+          {mode === 'disable'
+            ? tr("Turning off the recovery key removes the ability to reset a forgotten master password from the lock screen.")
+            : hadKey
+              ? tr("Creating a new recovery key immediately replaces your previous one.")
+              : tr("Enter your master password to create a 32-character recovery key.")}
+        </p>
+        <div className="field">
+          <label htmlFor="rk-master">{tr("Master password")}</label>
+          <PasswordInput id="rk-master" value={password} onChange={setPassword} mono={false} autoComplete="current-password" invalid={!!error} />
+          {error && (
+            <span className="error-text" role="alert">
+              <CircleAlert size={14} aria-hidden /> {error}
+            </span>
+          )}
+        </div>
         <button type="submit" hidden aria-hidden tabIndex={-1} />
       </form>
     </Dialog>

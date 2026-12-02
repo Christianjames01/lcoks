@@ -53,17 +53,22 @@ import {
   MAX_HINT_LENGTH,
   attachmentAad,
   buildFile,
+  buildRecoveryFile,
   deriveKey,
   deriveRawKey,
   fromB64,
+  generateRecoveryKey,
   importAesKey,
   newKdfParams,
   openBytes,
   openFile,
+  openRecoveryFile,
   parseFile,
+  parseRecoveryFile,
   sealBytes,
   sha256Hex,
   toB64,
+  wipe,
   type FileKind,
   type KdfParams,
   type ParsedFile
@@ -78,6 +83,7 @@ import {
   validateEntryInput,
   validateNewMasterPassword,
   validatePayload,
+  validateRecoveryKey,
   isoOr,
   validateSettings,
   validateAccountInput,
@@ -86,7 +92,7 @@ import {
   validateEventInput,
   validateTaskInput
 } from './schema';
-import { INBOX_FILE, INBOX_META_FILE, INBOX_PUB_FILE, VAULT_FILE, attachmentFile, inboxFile, pendingAttachmentFile, type VaultStorage } from './storage';
+import { INBOX_FILE, INBOX_META_FILE, INBOX_PUB_FILE, RECOVERY_FILE, VAULT_FILE, attachmentFile, inboxFile, pendingAttachmentFile, type VaultStorage } from './storage';
 
 /** Entries that may wait in the quick-add inbox at once. */
 const MAX_INBOX = 500;
@@ -266,7 +272,7 @@ export class VaultCore {
    * and return the RAW vault key so it can be wrapped by the Android Keystore.
    * Caller must wipe() the result.
    */
-  async rawKeyForEnrollment(password: string): Promise<Uint8Array> {
+  async rawKeyForEnrollment(password: string, field = 'master'): Promise<Uint8Array> {
     this.requireUnlocked();
     const raw = await this.storage.read(VAULT_FILE);
     if (!raw) throw new AppError('LOCKED', 'The vault is locked.');
@@ -276,8 +282,8 @@ export class VaultCore {
       await openFile(file, await importAesKey(bytes.slice()));
       return bytes;
     } catch {
-      bytes.fill(0);
-      throw new ValidationError('master', 'Incorrect master password.');
+      wipe(bytes);
+      throw new ValidationError(field, 'Incorrect master password.');
     }
   }
 
@@ -1696,6 +1702,46 @@ export class VaultCore {
   // ------------------------------------------------------- master password ----
 
   /**
+   * Re-encrypt the vault and every attachment under `newKey`, verify before
+   * replacing VAULT_FILE, and swap pending attachment files into place.
+   */
+  private async reencryptVault(
+    oldKey: CryptoKey,
+    newKey: CryptoKey,
+    kdf: KdfParams,
+    header: HeaderMeta,
+    payload: VaultPayload
+  ): Promise<void> {
+    const ids = [...new Set([...payload.entries, ...payload.trash].flatMap((e) => (e.attachments ?? []).map((a) => a.id)))];
+    const written: string[] = [];
+    try {
+      for (const id of ids) {
+        let bytes: Uint8Array;
+        try {
+          bytes = await this.openFromFile(attachmentFile(id), id, oldKey);
+        } catch {
+          continue; // missing/damaged file: nothing to re-encrypt
+        }
+        await this.sealToFile(pendingAttachmentFile(id), id, bytes, newKey);
+        written.push(id);
+      }
+      const data = await this.serialize('vault', newKey, kdf, header, payload);
+      validatePayload(JSON.parse(await openFile(parseFile(data), newKey))); // verify before replacing
+      await this.storage.writeAtomic(VAULT_FILE, data);
+    } catch {
+      for (const id of written) await this.storage.remove(pendingAttachmentFile(id)).catch(() => undefined);
+      throw new AppError('REENCRYPT_FAILED', 'Re-encryption failed. Your vault and master password are unchanged.');
+    }
+    this.key = newKey;
+    this.kdf = kdf;
+    this.header = header;
+    this.payload = payload;
+    for (const id of written) {
+      await this.storage.rename(pendingAttachmentFile(id), attachmentFile(id)).catch(() => undefined); // finished on next unlock if this fails
+    }
+  }
+
+  /**
    * Change the master password: new salt + key, re-encrypt every attachment to
    * a side file (att-*.new), verify and write the vault, then swap the files in.
    * If anything fails before the vault is written, nothing changes. If the app
@@ -1714,33 +1760,95 @@ export class VaultCore {
     await this.serial(async () => {
       const { payload, key: oldKey } = this.requireUnlocked();
       const header = { createdAt: this.header!.createdAt, hint: cleanHint };
-      const ids = [...new Set([...payload.entries, ...payload.trash].flatMap((e) => (e.attachments ?? []).map((a) => a.id)))];
-      const written: string[] = [];
-      try {
-        for (const id of ids) {
-          let bytes: Uint8Array;
-          try {
-            bytes = await this.openFromFile(attachmentFile(id), id, oldKey);
-          } catch {
-            continue; // missing/damaged file: nothing to re-encrypt
-          }
-          await this.sealToFile(pendingAttachmentFile(id), id, bytes, newKey);
-          written.push(id);
-        }
-        const data = await this.serialize('vault', newKey, kdf, header, payload);
-        validatePayload(JSON.parse(await openFile(parseFile(data), newKey))); // verify before replacing
-        await this.storage.writeAtomic(VAULT_FILE, data);
-      } catch {
-        for (const id of written) await this.storage.remove(pendingAttachmentFile(id)).catch(() => undefined);
-        throw new AppError('REENCRYPT_FAILED', 'Re-encryption failed. Your vault and master password are unchanged.');
-      }
-      this.key = newKey;
-      this.kdf = kdf;
-      this.header = header;
-      for (const id of written) {
-        await this.storage.rename(pendingAttachmentFile(id), attachmentFile(id)).catch(() => undefined); // finished on next unlock if this fails
-      }
+      await this.reencryptVault(oldKey, newKey, kdf, header, payload);
+      // Old recovery file wrapped the previous key, so remove it until re-created.
+      await this.storage.remove(RECOVERY_FILE).catch(() => undefined);
     });
+  }
+
+  // ----------------------------------------------------------- recovery key ----
+
+  async hasRecoveryKey(): Promise<boolean> {
+    return (await this.storage.stat(RECOVERY_FILE)) !== null;
+  }
+
+  /**
+   * Generate a new recovery key while unlocked and store a wrapped copy of the
+   * current vault key in `recovery.vault`. Replaces any previous recovery key.
+   */
+  async setupRecoveryKey(password: string): Promise<string> {
+    const raw = await this.rawKeyForEnrollment(password, 'password');
+    try {
+      const recoveryKey = generateRecoveryKey();
+      const normalized = validateRecoveryKey(recoveryKey);
+      const doc = await buildRecoveryFile(raw, normalized, this.iso());
+      await this.storage.writeAtomic(RECOVERY_FILE, doc);
+      return recoveryKey;
+    } finally {
+      wipe(raw);
+    }
+  }
+
+  async disableRecoveryKey(password: string): Promise<void> {
+    this.requireUnlocked();
+    if (!(await this.verifyPassword(password))) {
+      this.registerFailure();
+      throw new ValidationError('password', 'Incorrect master password.');
+    }
+    await this.storage.remove(RECOVERY_FILE);
+  }
+
+  /**
+   * Reset a forgotten master password while locked using the saved recovery key.
+   * Preserves all vault entries, finances, calendar events, tasks, and attachments.
+   */
+  async resetPasswordWithRecovery(recoveryKeyInput: unknown, nextPassword: unknown, hint: string | null): Promise<void> {
+    const wait = Math.ceil((this.lockedOutUntil - Date.now()) / 1000);
+    if (wait > 0) throw new AppError('THROTTLED', `Too many attempts. Try again in ${wait} seconds.`);
+    if (this.isUnlocked) throw new AppError('UNLOCKED', 'Lock the vault first, or change your password in Settings.');
+
+    const normalizedKey = validateRecoveryKey(recoveryKeyInput, 'recoveryKey');
+    const next = validateNewMasterPassword(nextPassword, 'next');
+    const cleanHint = this.cleanHint(hint, next);
+
+    const recoveryRaw = await this.storage.read(RECOVERY_FILE);
+    if (!recoveryRaw) throw new AppError('NO_RECOVERY', 'No recovery key is set up for this vault.');
+    const vaultRaw = await this.storage.read(VAULT_FILE);
+    if (!vaultRaw) throw new AppError('NOT_FOUND', 'No vault exists on this device.');
+
+    let vaultFile: ParsedFile;
+    let oldKey: CryptoKey;
+    let payload: VaultPayload;
+    try {
+      const recFile = parseRecoveryFile(recoveryRaw);
+      vaultFile = parseFile(vaultRaw);
+      const rawOldKey = await openRecoveryFile(recFile, normalizedKey);
+      oldKey = await importAesKey(rawOldKey);
+      payload = validatePayload(JSON.parse(await openFile(vaultFile, oldKey)));
+    } catch {
+      this.registerFailure();
+      throw new AppError('RECOVERY_FAILED', 'Unable to verify the recovery key for this vault.');
+    }
+
+    const newKdf = newKdfParams();
+    const newRawKey = await deriveRawKey(next, newKdf);
+    try {
+      const newKey = await importAesKey(newRawKey.slice());
+      const header: HeaderMeta = { createdAt: vaultFile.createdAt, hint: cleanHint };
+      await this.serial(async () => {
+        await this.reencryptVault(oldKey, newKey, newKdf, header, payload);
+        try {
+          const updatedRecovery = await buildRecoveryFile(newRawKey, normalizedKey, this.iso());
+          await this.storage.writeAtomic(RECOVERY_FILE, updatedRecovery);
+        } catch {
+          await this.storage.remove(RECOVERY_FILE).catch(() => undefined);
+        }
+      });
+      this.setSession(newKey, { kdf: newKdf, createdAt: header.createdAt, hint: header.hint }, payload);
+    } finally {
+      wipe(newRawKey);
+    }
+    await this.afterUnlock();
   }
 
   // --------------------------------------------------------------- backups ----
@@ -1886,6 +1994,7 @@ export class VaultCore {
         await this.storage.writeAtomic(attachmentFile(id), blob);
       }
       await this.storage.writeAtomic(VAULT_FILE, await this.serialize('vault', backup.key, backup.file.kdf, header, backup.payload));
+      await this.storage.remove(RECOVERY_FILE).catch(() => undefined);
     } catch {
       throw new AppError('WRITE_FAILED', 'Could not write the restored vault.');
     }

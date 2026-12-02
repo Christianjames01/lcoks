@@ -26,7 +26,11 @@ const api: VaultApi = {
     create: call('auth.create') as VaultApi['auth']['create'],
     unlock: call('auth.unlock') as VaultApi['auth']['unlock'],
     lock: call('auth.lock') as VaultApi['auth']['lock'],
-    changePassword: call('auth.changePassword') as VaultApi['auth']['changePassword']
+    changePassword: call('auth.changePassword') as VaultApi['auth']['changePassword'],
+    hasRecoveryKey: call('auth.hasRecoveryKey') as VaultApi['auth']['hasRecoveryKey'],
+    setupRecoveryKey: call('auth.setupRecoveryKey') as VaultApi['auth']['setupRecoveryKey'],
+    disableRecoveryKey: call('auth.disableRecoveryKey') as VaultApi['auth']['disableRecoveryKey'],
+    resetPasswordWithRecovery: call('auth.resetPasswordWithRecovery') as VaultApi['auth']['resetPasswordWithRecovery']
   },
   vault: {
     snapshot: call('vault.snapshot') as VaultApi['vault']['snapshot'],

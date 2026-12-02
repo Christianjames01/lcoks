@@ -63,6 +63,10 @@ export interface VaultApi {
     unlock(password: string): Promise<Result<void>>;
     lock(): Promise<void>;
     changePassword(current: string, next: string, hint: string | null): Promise<Result<void>>;
+    hasRecoveryKey(): Promise<Result<boolean>>;
+    setupRecoveryKey(password: string): Promise<Result<string>>;
+    disableRecoveryKey(password: string): Promise<Result<void>>;
+    resetPasswordWithRecovery(recoveryKey: string, nextPassword: string, hint: string | null): Promise<Result<void>>;
   };
   vault: {
     snapshot(): Promise<Result<VaultSnapshot>>;
