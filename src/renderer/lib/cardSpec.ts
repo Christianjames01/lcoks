@@ -3,7 +3,8 @@ import type { EntryView } from '../../shared/types';
 import { formatDate } from './format';
 import { parseAmountText } from '../../shared/giftcards';
 import { brandColor, formatMoney, isCardNetwork, isWalletTheme, walletTheme, type CardNetwork as WalletNetwork } from '../../shared/money';
-import { accountLook, accountNetwork, detectProvider, presetLook, providerLook, type CardLook } from '../../shared/walletProviders';
+import { accountLook, accountNetwork, detectProvider, presetLook, providerById, providerLook, type CardLook } from '../../shared/walletProviders';
+import type { MoneyAccount } from '../../shared/money';
 
 import { tr } from '../../shared/i18n';
 /** Categories that get a 3D card on their detail screen and a coloured badge icon. */
@@ -181,4 +182,27 @@ export function cardSpec(e: EntryView, currency = 'PHP'): CardSpec | null {
     default:
       return null;
   }
+}
+
+const nameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * The Expenses account a vault bank / card / e-wallet item stands for: same bank or
+ * e-wallet from the catalog, else the same name (or one name inside the other).
+ */
+export function expensesAccountFor(e: Pick<EntryView, 'categoryId' | 'fields' | 'title'>, accounts: readonly MoneyAccount[]): MoneyAccount | undefined {
+  if (!WALLET_LOOK_CATEGORIES.has(e.categoryId) || accounts.length === 0) return undefined;
+  const brand = brandOf(e);
+  const names = [e.title, brand].filter((x): x is string => !!x).map(nameKey).filter((k) => k.length >= 2);
+  const exact = accounts.find((a) => names.includes(nameKey(a.name)));
+  if (exact) return exact;
+  const p = detectProvider(`${brand ?? ''} ${e.title}`);
+  if (p) {
+    const same = accounts.filter((a) => (providerById(a.providerId) ?? (!a.providerId ? detectProvider(a.name) : undefined))?.id === p.id);
+    if (same.length === 1) return same[0];
+  }
+  return accounts.find((a) => {
+    const k = nameKey(a.name);
+    return k.length >= 3 && names.some((n) => n.length >= 3 && (k.includes(n) || n.includes(k)));
+  });
 }

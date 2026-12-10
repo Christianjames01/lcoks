@@ -10679,3 +10679,185 @@ button.mp-card {
   width: 34px;
   height: 34px;
 }
+
+/* ===================================================== Vault home (redesign) == */
+.vx-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 4px 0 6px;
+  padding: 16px 18px 16px;
+  border-radius: 22px;
+  color: #fff;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(255, 255, 255, 0.13), transparent 55%),
+    linear-gradient(135deg, #2a2a2e 0%, #161618 55%, #050506 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+}
+.vx-hero::after {
+  content: '';
+  position: absolute;
+  right: -50px;
+  bottom: -70px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  border: 26px solid rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+.vx-hero > * { position: relative; z-index: 1; }
+.vx-hero-top { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: rgba(255, 255, 255, 0.7); }
+.vx-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 9px; border-radius: 999px;
+  background: rgba(48, 209, 88, 0.16); color: #30d158;
+  font-size: 12px; font-weight: 700;
+}
+.vx-hero-main { display: flex; align-items: center; gap: 14px; }
+.vx-hero-big { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+.vx-hero-sub { margin-top: 3px; font-size: 12.5px; color: rgba(255, 255, 255, 0.62); line-height: 1.35; }
+.vx-hero .score-btn { flex: none; }
+.vx-hero .score-ring .track { stroke: rgba(255, 255, 255, 0.14); }
+.vx-hero .score-num { color: #fff; }
+.vx-hero-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.vx-stat {
+  appearance: none; border: 0; cursor: pointer; font: inherit;
+  padding: 6px 10px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.09); color: rgba(255, 255, 255, 0.75); font-size: 12.5px;
+}
+.vx-stat b { color: #fff; font-weight: 800; margin-right: 2px; }
+.vx-lock {
+  appearance: none; border: 0; cursor: pointer; font: inherit;
+  margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
+  padding: 7px 13px; border-radius: 11px;
+  background: #fff; color: #111; font-size: 13px; font-weight: 700;
+}
+.vx-stat:active, .vx-lock:active { transform: scale(0.97); }
+
+/* My cards: Expenses wallets, swipe sideways. */
+.vx-cards {
+  display: flex; gap: 12px;
+  overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain;
+  margin: 0 calc(-1 * var(--page-pad, 16px)); padding: 2px var(--page-pad, 16px) 10px;
+  scrollbar-width: none;
+}
+.vx-cards::-webkit-scrollbar { display: none; }
+.vx-card { flex: 0 0 min(82%, 340px); scroll-snap-align: start; scroll-margin-left: var(--page-pad, 16px); }
+.vx-card:only-child { flex-basis: 100%; }
+
+/* Categories as iPhone-style coloured tiles. */
+.vx-cats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 720px) { .vx-cats { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); } }
+.vx-cat {
+  appearance: none; cursor: pointer; font: inherit; color: inherit;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 12px 4px 10px; border-radius: 16px;
+  background: var(--surface); border: 1px solid var(--border);
+  min-width: 0;
+}
+.vx-cat b { font-size: 12px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; }
+.vx-cat small { font-size: 11px; color: var(--muted); }
+.vx-cat:active { transform: scale(0.97); }
+.vx-tile {
+  width: 40px; height: 40px; border-radius: 11px;
+  display: grid; place-items: center; color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 3px 8px rgba(0, 0, 0, 0.25);
+}
+.vx-tile svg { stroke: #fff; }
+
+/* Needs attention tiles. */
+.vx-warns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.vx-warn {
+  appearance: none; cursor: pointer; font: inherit; text-align: left;
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  padding: 12px 12px 11px; border-radius: 16px;
+  border: 1px solid rgba(255, 159, 10, 0.35); background: rgba(255, 159, 10, 0.1); color: #ffb340;
+}
+.vx-warn.bad { border-color: rgba(255, 69, 58, 0.38); background: rgba(255, 69, 58, 0.1); color: #ff6b61; }
+.vx-warn b { margin-top: 6px; font-size: 14px; font-weight: 800; }
+.vx-warn small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vx-allgood, .vx-trash {
+  appearance: none; cursor: pointer; font: inherit; color: inherit; text-align: left;
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 13px 14px; border-radius: 16px;
+  border: 1px solid rgba(48, 209, 88, 0.3); background: rgba(48, 209, 88, 0.08);
+}
+.vx-allgood > svg:first-child { color: #30d158; }
+.vx-allgood b { display: block; font-size: 14px; }
+.vx-allgood small { display: block; font-size: 12px; color: var(--muted); }
+.vx-trash { margin-top: 8px; padding: 10px 14px; border-color: var(--border); background: transparent; font-size: 13px; color: var(--fg-2); }
+.vx-trash > svg:last-child { margin-left: auto; }
+
+/* Real logos for banks, e-wallets and sites. */
+.entry-logo { display: grid; place-items: center; overflow: hidden; background: #fff; flex: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06); }
+.entry-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.site-badge.brand { display: grid; place-items: center; }
+
+/* Lists inside the scrolling page do not need room for the bottom bar (the page has it). */
+.page .list.recent-list { padding-bottom: 6px !important; }
+
+/* ======================================================= Vault lists (redesign) == */
+.vx-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-top: 8px; padding-bottom: 2px; }
+.vx-chips::-webkit-scrollbar { display: none; }
+.vx-chip {
+  appearance: none; cursor: pointer; font: inherit; flex: none;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: transparent; color: var(--fg-2);
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.vx-chip > span { opacity: 0.6; font-weight: 500; }
+.vx-chip[aria-pressed='true'] { background: var(--fg); color: var(--bg); border-color: transparent; }
+.vx-chip[aria-pressed='true'] > span { opacity: 0.7; }
+.vx-tag {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap;
+  border: 1px solid var(--border); color: var(--fg-2);
+}
+.vx-tag.ok { color: #30d158; border-color: rgba(48, 209, 88, 0.35); background: rgba(48, 209, 88, 0.1); }
+.vx-strength { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+.vx-st { position: relative; width: 84px; height: 4px; border-radius: 3px; background: rgba(127, 127, 127, 0.25); overflow: hidden; flex: none; }
+.vx-st > i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+.vx-strength small { font-size: 11px; font-weight: 600; }
+
+/* Phone: each item is its own rounded card, like the Expenses rows. */
+.items-layout.stack .list > li.row-flex {
+  margin: 0 4px 8px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+.items-layout.stack .list > li.row-flex .row { padding-top: 11px; padding-bottom: 11px; }
+.items-layout.stack .list .list-group-head { margin: 10px 8px 6px; }
+
+/* Item detail: the Expenses side of a bank / card / e-wallet. */
+.vx-exp { margin: 14px 0 6px; }
+.vx-exp-bal {
+  appearance: none; cursor: pointer; font: inherit; color: inherit; text-align: left;
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface);
+}
+.vx-exp-bal small { display: block; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.vx-exp-bal b { display: block; margin-top: 3px; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
+.vx-exp-bal b.neg { color: #ff6b61; }
+.vx-exp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.vx-exp-list li { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); }
+.vx-exp-list b { display: block; font-size: 14px; }
+.vx-exp-list small { display: block; font-size: 12px; color: var(--muted); }
+.vx-exp-list .neg { color: #ff6b61; font-weight: 700; white-space: nowrap; }
+.vx-exp-list .pos { color: #30d158; font-weight: 700; white-space: nowrap; }
+.vx-exp-bal > .grow { flex: 1; min-width: 0; }
+/* Phone: no half-height panel behind the list; the rows are cards on the page. */
+.items-layout.stack .list-pane,
+.items-layout.stack .list-wrap,
+.items-layout.stack .list-head {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}

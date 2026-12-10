@@ -1,8 +1,10 @@
 import { GiftCardPanel } from '../components/GiftCardPanel';
 import { WifiShare } from '../components/WifiShare';
 import { GIFT_CATEGORY, daysToExpiry, parseAmountText } from '../../shared/giftcards';
-import { formatMoney } from '../../shared/money';
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, CopyPlus, ExternalLink, Eye, EyeOff, Lock, Maximize2, Paperclip, Pencil, Plus, Star, Trash } from 'lucide-react';
+import { allMoneyCategories, balances, dayKey, formatMoney, monthOf, type MoneyAccount } from '../../shared/money';
+import { accountMoves } from '../../shared/plans';
+import { isReused, isWeak } from '../../shared/security';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, Copy, CopyPlus, ExternalLink, Eye, EyeOff, Lock, Maximize2, Paperclip, Pencil, Plus, Star, Trash } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { subtitleFor } from '../../shared/categories';
 import { isSecretType, type EntryView, type FavoriteSort, type FieldDef, type VaultSnapshot } from '../../shared/types';
@@ -12,7 +14,7 @@ import { EmptyState } from '../components/EmptyState';
 import { GestureRow } from '../components/EntryActions';
 import { EntryIcon } from '../components/EntryIcon';
 import { CountdownRing, LargeReveal } from '../components/LargeReveal';
-import { cardSpec, isCardCategory } from '../lib/cardSpec';
+import { WALLET_LOOK_CATEGORIES, cardSpec, expensesAccountFor, isCardCategory } from '../lib/cardSpec';
 import { StrengthMeter } from '../components/StrengthMeter';
 import { useToast } from '../components/Toast';
 import { api, errorMessage, unwrap } from '../lib/api';
@@ -68,6 +70,39 @@ interface Props {
   onNavigate: (r: Route) => void;
 }
 
+type Quick = 'all' | 'fav' | 'linked' | 'vault' | 'weak';
+
+const STRENGTH: [string, string][] = [
+  [tr("Weak"), '#ff453a'], [tr("Weak"), '#ff453a'], [tr("Fair"), '#ffd60a'], [tr("Good"), '#64d2ff'], [tr("Strong"), '#30d158']
+];
+
+/** A password's strength as a short bar and a word (never colour alone). */
+function StrengthLine({ entry }: { entry: EntryView }) {
+  const pw = entry.secrets.password;
+  if (!pw?.set || pw.strength === undefined) return null;
+  const lvl = Math.max(0, Math.min(4, pw.strength));
+  const [word, color] = STRENGTH[lvl]!;
+  return (
+    <span className="vx-strength">
+      <span className="vx-st" aria-hidden>
+        <i style={{ width: `${(lvl + 1) * 20}%`, background: color }} />
+      </span>
+      <small style={{ color }}>
+        {word}
+        {isReused(entry) ? tr(" · reused") : ''}
+      </small>
+    </span>
+  );
+}
+
+function amountsHidden(): boolean {
+  try {
+    return localStorage.getItem('vaultlocks.expenses.hideAmounts') === '1';
+  } catch {
+    return false;
+  }
+}
+
 function filterTitle(snap: VaultSnapshot, filter: string, query: string): string {
   if (query.trim()) return 'Search results';
   if (filter === 'all') return 'All items';
@@ -79,12 +114,39 @@ function filterTitle(snap: VaultSnapshot, filter: string, query: string): string
   return snap.categories.find((c) => c.id === filter.slice(4))?.name ?? 'Items';
 }
 
-export function ItemsView({ snap, filter, query, entries: input, mobile, selectedId, onSelect, onBack, onNew, onEdit, onDelete, onChanged }: Props) {
+export function ItemsView({ snap, filter, query, entries: input, mobile, selectedId, onSelect, onBack, onNew, onEdit, onDelete, onChanged, onNavigate }: Props) {
   const listRef = useRef<HTMLUListElement>(null);
   const toast = useToast();
   const used = useRecentlyUsed();
   const [sort, setSortMode] = useState<ListSort>(loadSort);
   const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [quick, setQuick] = useState<Quick>('all');
+  useEffect(() => setQuick('all'), [filter]);
+  // Bank / card / e-wallet items that are also an Expenses wallet, with its balance.
+  const accountBalances = useMemo(() => balances(snap.accounts, snap.transactions, accountMoves(snap)), [snap]);
+  const links = useMemo(() => {
+    const m = new Map<string, MoneyAccount>();
+    for (const e of input) {
+      const a = expensesAccountFor(e, snap.accounts);
+      if (a) m.set(e.id, a);
+    }
+    return m;
+  }, [input, snap.accounts]);
+  const hideAmounts = amountsHidden();
+  const walletItems = input.filter((e) => WALLET_LOOK_CATEGORIES.has(e.categoryId));
+  const quickCounts = {
+    fav: input.filter((e) => e.favorite).length,
+    linked: links.size,
+    vault: walletItems.filter((e) => !links.has(e.id)).length,
+    weak: input.filter(isWeak).length
+  };
+  const quickChips: [Quick, string, number][] = [];
+  if (filter !== 'favorites' && quickCounts.fav > 0 && quickCounts.fav < input.length) quickChips.push(['fav', tr("Favorites"), quickCounts.fav]);
+  if (walletItems.length > 0 && snap.accounts.length > 0) {
+    quickChips.push(['linked', tr("In Expenses"), quickCounts.linked]);
+    quickChips.push(['vault', tr("Vault only"), quickCounts.vault]);
+  }
+  if (filter !== 'weak' && quickCounts.weak > 0) quickChips.push(['weak', tr("Weak"), quickCounts.weak]);
   const searching = query.trim().length > 0;
   const sortable = filter !== 'favorites' && !searching;
 
@@ -99,7 +161,13 @@ export function ItemsView({ snap, filter, query, entries: input, mobile, selecte
   const tag = activeTag && tagChips.some(([t]) => t === activeTag) ? activeTag : null;
 
   const entries = useMemo(() => {
-    const list = tag ? input.filter((e) => e.tags.includes(tag)) : input;
+    const quickList =
+      quick === 'fav' ? input.filter((e) => e.favorite)
+      : quick === 'linked' ? input.filter((e) => links.has(e.id))
+      : quick === 'vault' ? input.filter((e) => WALLET_LOOK_CATEGORIES.has(e.categoryId) && !links.has(e.id))
+      : quick === 'weak' ? input.filter(isWeak)
+      : input;
+    const list = tag ? quickList.filter((e) => e.tags.includes(tag)) : quickList;
     if (!sortable || sort === 'name') return list;
     const out = [...list];
     if (sort === 'used') out.sort((a, b) => (used[b.id] ?? 0) - (used[a.id] ?? 0));
@@ -110,7 +178,7 @@ export function ItemsView({ snap, filter, query, entries: input, mobile, selecte
       out.sort((a, b) => (order.get(a.categoryId) ?? 999) - (order.get(b.categoryId) ?? 999));
     }
     return out;
-  }, [input, tag, sort, sortable, used, snap.categories]);
+  }, [input, tag, sort, sortable, used, snap.categories, quick, links]);
 
   // Section headers: letters for A–Z, category names for Category.
   const grouping: 'letter' | 'category' | null = !sortable ? null : sort === 'category' ? 'category' : sort === 'name' && entries.length >= GROUP_MIN ? 'letter' : null;
@@ -223,6 +291,18 @@ export function ItemsView({ snap, filter, query, entries: input, mobile, selecte
               </div>
             );
           })()}
+          {!searching && quickChips.length > 0 && input.length > 1 && (
+            <div className="vx-chips" role="group" aria-label={tr("Show")}>
+              <button type="button" className="vx-chip" aria-pressed={quick === 'all'} onClick={() => setQuick('all')}>
+                {tr("All")} <span>{input.length}</span>
+              </button>
+              {quickChips.map(([k, label, n]) => (
+                <button key={k} type="button" className="vx-chip" aria-pressed={quick === k} onClick={() => setQuick(quick === k ? 'all' : k)}>
+                  {k === 'fav' && <Star size={12} aria-hidden fill="currentColor" />} {label} <span>{n}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {sortable && input.length > 1 && (
             <div className="list-tools">
               <label htmlFor="sort" className="sr-only">
@@ -306,12 +386,21 @@ export function ItemsView({ snap, filter, query, entries: input, mobile, selecte
                                 <>
                                   {subtitleFor(cat, e.fields)}
                                   {e.secrets.cardNumber?.preview ? ` · ${e.secrets.cardNumber.preview}` : ''}
+                                  {links.has(e.id)
+                                    ? ` · ${hideAmounts ? '•••' : formatMoney(accountBalances.get(links.get(e.id)!.id) ?? 0, snap.settings.currency)}`
+                                    : ''}
                                 </>
                               ))}
                             </span>
+                            {!isCardCategory(e.categoryId) && <StrengthLine entry={e} />}
                           </span>
-                          {(e.favorite || e.attachmentCount > 0) && (
+                          {(e.favorite || e.attachmentCount > 0 || links.has(e.id)) && (
                             <span className="row-end">
+                              {links.has(e.id) && (
+                                <span className="vx-tag ok" title={tr("Also a wallet in Expenses")}>
+                                  <Check size={11} aria-hidden /> {tr("Linked")}
+                                </span>
+                              )}
                               {e.attachmentCount > 0 && <Paperclip size={13} aria-label={tr("{0} attachment(s)", [e.attachmentCount])} />}
                               {e.favorite && <Star size={13} className="star" fill="currentColor" aria-label={tr("Favorite")} />}
                             </span>
@@ -365,6 +454,7 @@ export function ItemsView({ snap, filter, query, entries: input, mobile, selecte
             onDelete={() => onDelete(selected)}
             onChanged={onChanged}
             onSelect={onSelect}
+            onNavigate={onNavigate}
           />
         ) : (
           <div className="empty" style={{ height: '100%' }}>
@@ -432,6 +522,66 @@ function LetterIndex({ present, listRef }: { present: Set<string>; listRef: Reac
 
 // ------------------------------------------------------------------ detail --
 
+/** A bank / card / e-wallet that is also an Expenses wallet: its balance and this month's records. */
+function ExpensesPanel({ entry, snap, onOpen }: { entry: EntryView; snap: VaultSnapshot; onOpen: () => void }) {
+  const account = expensesAccountFor(entry, snap.accounts);
+  const balance = useMemo(() => (account ? balances(snap.accounts, snap.transactions, accountMoves(snap)).get(account.id) ?? 0 : 0), [account, snap]);
+  const month = monthOf(dayKey(new Date()));
+  const records = useMemo(
+    () => (account ? snap.transactions.filter((t) => t.accountId === account.id && monthOf(t.date) === month).sort((a, b) => b.date.localeCompare(a.date)) : []),
+    [account, snap.transactions, month]
+  );
+  if (!account) return null;
+  const hidden = amountsHidden();
+  const cur = snap.settings.currency;
+  const credit = account.kind === 'credit';
+  const owed = credit || balance < 0;
+  const show = (n: number) => (hidden ? '•••••' : formatMoney(n, cur));
+  const cats = allMoneyCategories();
+  return (
+    <section className="vx-exp" aria-label={tr("From Expenses")}>
+      <button type="button" className="vx-exp-bal" onClick={onOpen}>
+        <span className="grow">
+          <small>{owed ? tr("Balance owed · from Expenses") : tr("Balance · from Expenses")}</small>
+          <b className={owed ? 'neg' : ''}>{show(Math.abs(balance))}</b>
+        </span>
+        <span className="vx-tag">
+          {tr("Open")} <ChevronRight size={12} aria-hidden />
+        </span>
+      </button>
+      <div className="section-title">
+        <span className="label">{tr("This month")}</span>
+        <span className="dim small">{records.length === 1 ? tr("1 record") : tr("{0} records", [records.length])}</span>
+      </div>
+      {records.length === 0 ? (
+        <p className="dim small" style={{ margin: '0 2px 8px' }}>{tr("No records for {0} this month.", [account.name])}</p>
+      ) : (
+        <ul className="vx-exp-list">
+          {records.slice(0, 5).map((t) => {
+            const cat = cats.find((c) => c.id === t.category);
+            return (
+              <li key={t.id}>
+                <span className="grow">
+                  <b>{t.note || cat?.name || tr("Record")}</b>
+                  <small>
+                    {cat?.name ?? ''}
+                    {cat ? ' · ' : ''}
+                    {formatDate(t.date)}
+                  </small>
+                </span>
+                <span className={t.kind === 'income' ? 'pos' : 'neg'}>
+                  {t.kind === 'income' ? '+' : '−'}
+                  {show(t.amount)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function EntryDetail({
   entry,
   snap,
@@ -439,9 +589,11 @@ function EntryDetail({
   onDelete,
   onChanged,
   onSelect,
-  onBack
+  onBack,
+  onNavigate
 }: {
   onBack?: () => void;
+  onNavigate: (r: Route) => void;
   entry: EntryView;
   snap: VaultSnapshot;
   onEdit: () => void;
@@ -513,6 +665,8 @@ function EntryDetail({
         const spec = cardSpec(entry, snap.settings.currency);
         return spec ? <BankCard entry={entry} spec={spec} revealSeconds={snap.settings.revealTimeoutSeconds} /> : null;
       })()}
+
+      <ExpensesPanel entry={entry} snap={snap} onOpen={() => onNavigate({ view: 'money' })} />
 
       <WifiShare entry={entry} />
       <GiftCardPanel entry={entry} snap={snap} onChanged={onChanged} />

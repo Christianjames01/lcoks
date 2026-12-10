@@ -1,11 +1,15 @@
-import { Archive, CalendarClock, ChevronRight, CopyCheck, KeyRound, Plus, Search, Settings as SettingsIcon, ShieldAlert, Trash2, TriangleAlert, Upload, Wallet } from 'lucide-react';
+import { Archive, CalendarClock, ChevronRight, CopyCheck, History, Lock, Plus, Repeat, Search, Settings as SettingsIcon, ShieldAlert, ShieldCheck, Trash2, TriangleAlert, Upload, Wallet } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { subtitleFor } from '../../shared/categories';
-import { describeUpcoming, upcomingDates } from '../../shared/expiry';
-import { dayKey, formatMoney, monthOf, totals } from '../../shared/money';
+import { upcomingDates } from '../../shared/expiry';
+import { balances, dayKey, formatMoney, monthOf, totals } from '../../shared/money';
+import { accountMoves } from '../../shared/plans';
 import { securityReport } from '../../shared/security';
 import type { EntryView, VaultSnapshot } from '../../shared/types';
-import { CategoryCard, QuickActionCard, RecentItemCard, StorageUsageCard, VaultStatusCard } from '../components/DashboardCards';
+import { QuickActionCard, RecentItemCard, StorageUsageCard } from '../components/DashboardCards';
+import { WalletCard } from '../components/WalletCard';
+import { ScoreRing } from './SecurityView';
+import { isCardCategory } from '../lib/cardSpec';
 import { EmptyState } from '../components/EmptyState';
 import { CategoryIcon } from '../components/Icon';
 import { api } from '../lib/api';
@@ -38,7 +42,23 @@ const QUICK_ADD: [string, string][] = [
 /** How many category cards the overview shows before "View all". */
 const CATEGORY_CARDS = 8;
 
-type Health = 'ok' | 'warn' | 'bad';
+
+/** iPhone system colours for the category tiles, by category icon. */
+const TILE_COLORS: Record<string, string> = {
+  bank: '#0a84ff', card: '#30d158', wallet: '#ff9f0a', mail: '#5e5ce6', globe: '#bf5af2', key: '#8e8e93',
+  gamepad: '#ff375f', id: '#64d2ff', health: '#ff453a', calendar: '#ff9f0a', gift: '#ff2d55', ticket: '#e5b300',
+  wifi: '#0a84ff', user: '#30b0c7', folder: '#ac8e68', note: '#e5b300'
+};
+const tileColor = (icon: string | undefined) => (icon && TILE_COLORS[icon]) || '#636366';
+
+/** Same switch as the eye on the Expenses page: hide amounts everywhere. */
+function amountsHidden(): boolean {
+  try {
+    return localStorage.getItem('vaultlocks.expenses.hideAmounts') === '1';
+  } catch {
+    return false;
+  }
+}
 
 export function Dashboard({ snap, mobile, onOpen, onNavigate, onNew, onSearch, onImport, onLock }: Props) {
   const used = useRecentlyUsed();
@@ -66,7 +86,6 @@ export function Dashboard({ snap, mobile, onOpen, onNavigate, onNew, onSearch, o
     [snap.entries, used]
   );
   const report = useMemo(() => securityReport(snap.entries, meta, settings.backupReminderDays), [snap.entries, meta, settings.backupReminderDays]);
-  const pwIssues = report.issues.filter((i) => i.id !== 'backup');
   const favorites = useMemo(() => snap.entries.filter((e) => e.favorite).sort((a, b) => a.favoriteOrder - b.favoriteOrder).slice(0, 4), [snap.entries]);
   const upcoming = useMemo(() => upcomingDates(snap.entries, undefined, 30, snap.categories).slice(0, 5), [snap.entries, snap.categories]);
 
@@ -85,6 +104,9 @@ export function Dashboard({ snap, mobile, onOpen, onNavigate, onNew, onSearch, o
     return totals(snap.transactions.filter((t) => monthOf(t.date) === m));
   }, [snap.transactions]);
 
+  const accountBalances = useMemo(() => balances(snap.accounts, snap.transactions, accountMoves(snap)), [snap]);
+  const cardCount = useMemo(() => snap.entries.filter((e) => isCardCategory(e.categoryId)).length, [snap.entries]);
+  const hideAmounts = amountsHidden();
   const backupAge = daysSince(meta.lastBackupAt);
   const backupDue = settings.backupReminderDays > 0 && stats.total > 0 && backupAge > settings.backupReminderDays;
   const lockText =
@@ -103,34 +125,6 @@ export function Dashboard({ snap, mobile, onOpen, onNavigate, onNew, onSearch, o
     return <RecentItemCard key={e.id} entry={e} category={cat} subtitle={`${lead} · ${time}`} swipe={mobile} onOpen={onOpen} />;
   };
 
-  const health = (
-    key: string,
-    level: Health,
-    icon: React.ReactNode,
-    title: string,
-    status: string,
-    onClick: () => void
-  ) => (
-    <li key={key}>
-      <button type="button" className="row" onClick={onClick}>
-        <span className={`health-dot ${level}`} aria-hidden>
-          {icon}
-        </span>
-        <span className="row-main">
-          <span className="row-title" style={{ display: 'block' }}>
-            {title}
-          </span>
-          <span className="row-sub" style={{ display: 'block', whiteSpace: 'normal' }}>
-            {/* Text states the status as well — never colour alone. */}
-            {level === 'ok' ? tr("Good · ") : level === 'warn' ? tr("Needs attention · ") : tr("Action needed · ")}
-            {status}
-          </span>
-        </span>
-        <ChevronRight size={16} aria-hidden className="dim" />
-      </button>
-    </li>
-  );
-
   const sectionHead = (label: string, onAll?: () => void, open?: boolean, total?: number) => (
     <div className="section-title">
       <span className="label">{label}</span>
@@ -141,6 +135,21 @@ export function Dashboard({ snap, mobile, onOpen, onNavigate, onNew, onSearch, o
       )}
     </div>
   );
+
+  // Things to fix, as tiles. Each says what is wrong in words, not only colour.
+  const weak = report.issues.find((i) => i.id === 'weak');
+  const reused = report.issues.find((i) => i.id === 'reused');
+  const old = report.issues.find((i) => i.id === 'old');
+  const tiles: { key: string; level: 'bad' | 'warn'; icon: React.ReactNode; big: string; small: string; onClick: () => void }[] = [];
+  const sec = () => onNavigate({ view: 'security' });
+  if (weak) tiles.push({ key: 'weak', level: 'bad', icon: <ShieldAlert size={16} />, big: tr("{0} weak", [weak.items.length]), small: tr("passwords"), onClick: sec });
+  if (reused) tiles.push({ key: 'reused', level: 'bad', icon: <Repeat size={16} />, big: tr("{0} reused", [reused.items.length]), small: tr("passwords"), onClick: sec });
+  if (old) tiles.push({ key: 'old', level: 'warn', icon: <History size={16} />, big: tr("{0} old", [old.items.length]), small: tr("passwords"), onClick: sec });
+  if (stats.total > 0 && (!meta.lastBackupAt || backupDue))
+    tiles.push({ key: 'backup', level: meta.lastBackupAt ? 'warn' : 'bad', icon: <Archive size={16} />, big: meta.lastBackupAt ? tr("Backup") : tr("No backup"), small: meta.lastBackupAt ? tr("out of date") : tr("yet"), onClick: () => onNavigate({ view: 'settings', tab: 'vault' }) });
+  if (dupCount) tiles.push({ key: 'dups', level: 'warn', icon: <CopyCheck size={16} />, big: tr("{0} duplicate", [dupCount]), small: dupCount === 1 ? tr("group") : tr("groups"), onClick: () => onNavigate({ view: 'duplicates' }) });
+  if (upcoming.some((u) => u.days <= 30))
+    tiles.push({ key: 'expiry', level: upcoming.some((u) => u.days <= 7) ? 'bad' : 'warn', icon: <CalendarClock size={16} />, big: tr("{0} expiring", [upcoming.length]), small: upcoming[0]!.entry.title, onClick: () => onOpen(upcoming[0]!.entry.id) });
   const RECENT = 6;
   const USED = 5;
 
@@ -163,49 +172,78 @@ export function Dashboard({ snap, mobile, onOpen, onNavigate, onNew, onSearch, o
         {mobile && (
           <button type="button" className="search-trigger dash-search-top" onClick={onSearch} aria-label={tr("Search vault")}>
             <Search size={16} aria-hidden />
-            <span>{tr("Search vault")}</span>
+            <span>{tr("Search passwords, cards, notes…")}</span>
           </button>
         )}
 
-        <div className="dash-top">
-          <VaultStatusCard
-            greeting={mobile ? greeting() : undefined}
-            description={tr("{0} item{1}, encrypted with AES-256 on this device. {2}.", [stats.total, stats.total === 1 ? '' : 's', lockText])}
-            metrics={[
-              { label: tr("Items"), value: stats.total, onClick: () => onNavigate({ view: 'items', filter: 'all' }) },
-              { label: tr("Favorites"), value: stats.favorites, onClick: () => onNavigate({ view: 'items', filter: 'favorites' }) },
-              { label: tr("Notes"), value: stats.notes, onClick: () => onNavigate({ view: 'items', filter: 'cat:notes' }) },
-              { label: tr("Files"), value: stats.attachments, onClick: () => onNavigate({ view: 'items', filter: 'all' }) }
-            ]}
-            report={report}
-            onLock={onLock}
-            onSecurity={() => onNavigate({ view: 'security' })}
-          />
-          <button type="button" className="storage-card" onClick={() => onNavigate({ view: 'money' })}>
-            <span className="sc-icon" aria-hidden>
-              <Wallet size={18} strokeWidth={1.75} />
+        <section className="vx-hero" aria-label={tr("Vault status")}>
+          <div className="vx-hero-top">
+            <span>{greeting()}</span>
+            <span className="vx-pill">
+              <ShieldCheck size={13} aria-hidden /> {tr("Unlocked")}
             </span>
-            <span className="grow">
-              <span className="sc-title">{tr("This month")}</span>
-              <span className="sc-sub">
-                {snap.transactions.length === 0
-                  ? tr("Track expenses and income with a calendar")
-                  : tr("Spent {0} · Income {1}", [formatMoney(month.expense, settings.currency), formatMoney(month.income, settings.currency)])}
-              </span>
-            </span>
-            <ChevronRight size={16} aria-hidden className="dim" />
-          </button>
-          <StorageUsageCard refreshKey={snap} onOpen={() => onNavigate({ view: 'settings', tab: 'vault' })} />
-        </div>
+          </div>
+          <div className="vx-hero-main">
+            <div className="grow">
+              <div className="vx-hero-big">
+                {stats.total} {stats.total === 1 ? tr("item") : tr("items")}
+              </div>
+              <div className="vx-hero-sub">{tr("Encrypted on this device · {0}", [lockText.toLowerCase()])}</div>
+            </div>
+            {report.score !== null && <ScoreRing report={report} size={64} onClick={() => onNavigate({ view: 'security' })} />}
+          </div>
+          <div className="vx-hero-row">
+            <button type="button" className="vx-stat" onClick={() => onNavigate({ view: 'items', filter: 'favorites' })}>
+              <b>{stats.favorites}</b> {tr("favorites")}
+            </button>
+            <button type="button" className="vx-stat" onClick={() => onNavigate({ view: 'items', filter: 'all' })}>
+              <b>{cardCount}</b> {tr("cards")}
+            </button>
+            <button type="button" className="vx-stat" onClick={() => onNavigate({ view: 'items', filter: 'all' })}>
+              <b>{stats.attachments}</b> {tr("files")}
+            </button>
+            <button type="button" className="vx-lock" onClick={onLock}>
+              <Lock size={13} aria-hidden /> {tr("Lock")}
+            </button>
+          </div>
+        </section>
 
-        {sectionHead(tr("Quick actions"))}
-        <div className="qa-grid" role="group" aria-label={tr("Quick actions")}>
-          {QUICK_ADD.filter(([id]) => snap.categories.some((c) => c.id === id)).map(([id, label]) => (
-            <QuickActionCard key={id} icon={<CategoryIcon icon={snap.categories.find((c) => c.id === id)?.icon} size={20} />} label={label} onClick={() => onNew(id)} />
-          ))}
-          <QuickActionCard icon={<Wallet size={20} strokeWidth={1.75} />} label={tr("Expense")} onClick={() => onNavigate({ view: 'money' })} />
-          <QuickActionCard icon={<Upload size={20} strokeWidth={1.75} />} label={tr("Import notes")} onClick={onImport} />
-        </div>
+        {snap.accounts.length > 0 && (
+          <>
+            <div className="section-title">
+              <span className="label">{tr("My cards")}</span>
+              <button type="button" className="linkish" onClick={() => onNavigate({ view: 'money' })}>
+                {snap.transactions.length ? tr("Spent {0} this month", [hideAmounts ? '•••' : formatMoney(month.expense, settings.currency)]) : tr("Expenses")}
+              </button>
+            </div>
+            <div className="vx-cards" role="list" aria-label={tr("My cards")}>
+              {snap.accounts.map((a) => (
+                <div key={a.id} className="vx-card" role="listitem">
+                  <WalletCard account={a} balance={accountBalances.get(a.id) ?? 0} currency={settings.currency} hidden={hideAmounts} onOpen={() => onNavigate({ view: 'money' })} label={tr("{0}. Open in Expenses.", [a.name])} />
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {!mobile && (
+          <div className="dash-top">
+            <StorageUsageCard refreshKey={snap} onOpen={() => onNavigate({ view: 'settings', tab: 'vault' })} />
+          </div>
+        )}
+
+        {!mobile && (
+          <>
+            {sectionHead(tr("Quick actions"))}
+            <div className="qa-grid" role="group" aria-label={tr("Quick actions")}>
+              {QUICK_ADD.filter(([id]) => snap.categories.some((c) => c.id === id)).map(([id, label]) => (
+                <QuickActionCard key={id} icon={<CategoryIcon icon={snap.categories.find((c) => c.id === id)?.icon} size={20} />} label={label} onClick={() => onNew(id)} />
+              ))}
+              <QuickActionCard icon={<Wallet size={20} strokeWidth={1.75} />} label={tr("Expense")} onClick={() => onNavigate({ view: 'money' })} />
+              <QuickActionCard icon={<Upload size={20} strokeWidth={1.75} />} label={tr("Import notes")} onClick={onImport} />
+            </div>
+          </>
+        )}
 
         {stats.total === 0 ? (
           <EmptyState
@@ -227,52 +265,48 @@ export function Dashboard({ snap, mobile, onOpen, onNavigate, onNew, onSearch, o
         ) : (
           <>
             {sectionHead(tr("Categories"), categories.length > CATEGORY_CARDS ? () => toggle('cats') : undefined, expanded.cats, categories.length)}
-            <div className="cat-cards">
+            <div className="vx-cats">
               {(expanded.cats ? categories : categories.slice(0, CATEGORY_CARDS)).map(({ c, n }) => (
-                <CategoryCard key={c.id} category={c} count={n} onClick={() => onNavigate({ view: 'items', filter: `cat:${c.id}` })} />
+                <button key={c.id} type="button" className="vx-cat" onClick={() => onNavigate({ view: 'items', filter: `cat:${c.id}` })}>
+                  <span className="vx-tile" style={{ background: tileColor(c.icon) }} aria-hidden>
+                    <CategoryIcon icon={c.icon} size={20} />
+                  </span>
+                  <b>{c.name}</b>
+                  <small>{n}</small>
+                </button>
               ))}
             </div>
 
-            {sectionHead(tr("Security status"))}
-            <ul className="card health" aria-label={tr("Security status")}>
-              {health(
-                'passwords',
-                pwIssues.some((i) => i.severity === 'bad') ? 'bad' : pwIssues.length ? 'warn' : 'ok',
-                pwIssues.length ? <ShieldAlert size={17} /> : <KeyRound size={17} />,
-                'Passwords',
-                pwIssues.length ? pwIssues.map((i) => i.title).join(' · ') : 'No weak, reused or old passwords',
-                () => onNavigate({ view: 'security' })
-              )}
-              {health(
-                'dups',
-                dupCount ? 'warn' : 'ok',
-                <CopyCheck size={17} />,
-                'Duplicates',
-                dupCount === null ? 'Checking…' : dupCount ? `${dupCount} possible duplicate group${dupCount === 1 ? '' : 's'} to review` : 'No duplicates found',
-                () => onNavigate({ view: 'duplicates' })
-              )}
-              {health(
-                'backup',
-                !meta.lastBackupAt ? 'bad' : backupDue ? 'warn' : 'ok',
-                <Archive size={17} />,
-                'Backup',
-                !meta.lastBackupAt ? 'No backup yet — keep an encrypted copy somewhere safe' : `Last backup ${relativeTime(meta.lastBackupAt)}${meta.lastBackupVerified ? ' (verified)' : ''}`,
-                () => onNavigate({ view: 'settings', tab: 'vault' })
-              )}
-              {upcoming.length > 0 &&
-                health(
-                  'expiry',
-                  upcoming.some((u) => u.days <= 7) ? 'warn' : 'ok',
-                  <CalendarClock size={17} />,
-                  'Expiring soon',
-                  `${upcoming.length} date${upcoming.length === 1 ? '' : 's'} coming up · next: ${upcoming[0]!.entry.title}, ${describeUpcoming(upcoming[0]!)}`,
-                  () => onOpen(upcoming[0]!.entry.id)
-                )}
-              {snap.trash.length > 0 &&
-                health('trash', 'ok', <Trash2 size={17} />, 'Recently Deleted', `${snap.trash.length} item${snap.trash.length === 1 ? '' : 's'} can still be restored`, () =>
-                  onNavigate({ view: 'trash' })
-                )}
-            </ul>
+            <div className="section-title">
+              <span className="label">{tr("Needs attention")}</span>
+              {tiles.length > 0 && <span className="dim small">{tiles.length}</span>}
+            </div>
+            {tiles.length ? (
+              <div className="vx-warns">
+                {tiles.map((t) => (
+                  <button key={t.key} type="button" className={`vx-warn ${t.level}`} onClick={t.onClick}>
+                    {t.icon}
+                    <b>{t.big}</b>
+                    <small>{t.small}</small>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button type="button" className="vx-allgood" onClick={() => onNavigate({ view: 'security' })}>
+                <ShieldCheck size={18} aria-hidden />
+                <span className="grow">
+                  <b>{tr("All good")}</b>
+                  <small>{tr("No weak, reused or old passwords, and your backup is up to date")}</small>
+                </span>
+                <ChevronRight size={16} className="dim" aria-hidden />
+              </button>
+            )}
+            {snap.trash.length > 0 && (
+              <button type="button" className="vx-trash" onClick={() => onNavigate({ view: 'trash' })}>
+                <Trash2 size={15} aria-hidden /> {tr("{0} in Recently Deleted", [snap.trash.length])}
+                <ChevronRight size={15} className="dim" aria-hidden />
+              </button>
+            )}
           </>
         )}
 
