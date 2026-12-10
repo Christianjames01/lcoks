@@ -10283,9 +10283,6 @@ button.mp-card {
   margin-top: 4px;
 }
 .xp-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 5;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 4px;
@@ -10485,34 +10482,6 @@ button.mp-card {
   .xp-plans .mp-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-}
-
-/* floating add button: sits above the app's bottom bar on phones */
-.xp-fab {
-  position: fixed;
-  right: calc(18px + var(--safe-right, 0px));
-  bottom: calc(var(--bottomnav-h, 0px) + 18px);
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border: 0;
-  border-radius: 18px;
-  background: var(--accent);
-  color: var(--accent-fg, #fff);
-  box-shadow: 0 10px 24px -8px rgba(10, 132, 255, 0.7), 0 2px 6px rgba(0, 0, 0, 0.25);
-  cursor: pointer;
-  transition: transform var(--dur) var(--ease);
-}
-.xp-fab:hover {
-  transform: translateY(-2px);
-}
-.xp-fab:active {
-  transform: scale(0.94);
-}
-.page.money .page-narrow {
-  padding-bottom: 90px;
 }
 
 /* add sheet */

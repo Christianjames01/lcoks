@@ -234,7 +234,9 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
   // "+" in the bottom bar / title bar.
   useEffect(() => {
     if (!addRequest) return;
-    setEditing({ date: selected, kind: addRequest.kind });
+    // Expense: the add sheet (quick entry, coffee, expense, cash in, transfer, split). Cash in: straight to the editor.
+    if (addRequest.kind === 'expense') setAdding(true);
+    else setEditing({ date: selected, kind: addRequest.kind });
     onAddHandled();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addRequest?.id]);
@@ -652,10 +654,6 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
           )}
         </div>
       </div>
-
-      <button type="button" className="xp-fab" onClick={() => setAdding(true)} aria-label={tr("Add a record")} title={tr("Add a record")}>
-        <Plus size={24} aria-hidden />
-      </button>
 
       {adding && (
         <Dialog title={tr("Add")} onClose={() => setAdding(false)} busy={busy} size="narrow">
