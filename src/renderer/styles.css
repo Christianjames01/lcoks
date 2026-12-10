@@ -10266,3 +10266,414 @@ button.mp-card {
   color: inherit;
   opacity: 0.75;
 }
+
+/* long balances shrink to fit instead of being cut off ("₱1,234,567.00") */
+.wcard-amount.long {
+  font-size: clamp(12px, 10.5cqw, 26px);
+}
+.wcard-amount.xlong {
+  font-size: clamp(11px, 9cqw, 22px);
+}
+
+/* ===================================================================== */
+/* Expenses: in-page tabs (Overview / Records / Wallets / Plans), hero,  */
+/* floating add button and sheet. Only .page.money is touched.           */
+/* ===================================================================== */
+.page.money .money-head {
+  margin-top: 4px;
+}
+.xp-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 4px 0 16px;
+  padding: 4px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bar, var(--surface));
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+}
+.xp-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.xp-tab:hover {
+  color: var(--fg);
+}
+.xp-tab[aria-selected='true'] {
+  background: var(--accent);
+  color: var(--accent-fg, #fff);
+}
+@media (max-width: 380px) {
+  .xp-tab {
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+  }
+}
+.xp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: xp-in 0.22s var(--ease, ease) both;
+}
+.xp-panel > .section-title {
+  margin: 6px 0 -6px;
+}
+.xp-panel > .money-grid,
+.xp-panel > .wallets {
+  margin: 0;
+}
+@keyframes xp-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xp-panel {
+    animation: none;
+  }
+}
+
+/* hero */
+.xp-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 18px 16px;
+  border-radius: 22px;
+  color: #fff;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(255, 255, 255, 0.18), transparent 55%),
+    linear-gradient(135deg, #1d4ed8 0%, #4f46e5 55%, #7c3aed 100%);
+  box-shadow: 0 12px 30px -14px rgba(59, 72, 220, 0.7);
+}
+.xp-hero::after {
+  content: '';
+  position: absolute;
+  right: -40px;
+  bottom: -60px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  border: 26px solid rgba(255, 255, 255, 0.07);
+  pointer-events: none;
+}
+.xp-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.xp-hero-label {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.xp-eye {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+  cursor: pointer;
+}
+.xp-eye:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+.xp-hero-value {
+  font-size: clamp(26px, 8vw, 36px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xp-hero.is-hidden .xp-hero-value {
+  letter-spacing: 0.08em;
+}
+.xp-hero-row {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.xp-hero-stat {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 5px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.13);
+  font-size: 12px;
+}
+.xp-hero-stat strong {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.xp-hero-k {
+  opacity: 0.85;
+}
+.xp-hero-stat.out svg {
+  color: #fecaca;
+}
+.xp-hero-stat.in svg {
+  color: #bbf7d0;
+}
+
+/* category bars against their own budget */
+.bd-bar.budget span {
+  background: var(--accent);
+}
+.bd-bar.budget.over span {
+  background: var(--money-out);
+}
+
+.xp-recent {
+  padding: 4px 0;
+}
+
+/* plans */
+.xp-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.xp-plans .mp-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  overflow: visible;
+}
+.xp-plans .mp-tile {
+  min-height: 88px;
+  justify-content: center;
+  font-size: 15px;
+}
+@media (min-width: 760px) {
+  .xp-plans .mp-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* floating add button: sits above the app's bottom bar on phones */
+.xp-fab {
+  position: fixed;
+  right: calc(18px + var(--safe-right, 0px));
+  bottom: calc(var(--bottomnav-h, 0px) + 18px);
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--accent);
+  color: var(--accent-fg, #fff);
+  box-shadow: 0 10px 24px -8px rgba(10, 132, 255, 0.7), 0 2px 6px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  transition: transform var(--dur) var(--ease);
+}
+.xp-fab:hover {
+  transform: translateY(-2px);
+}
+.xp-fab:active {
+  transform: scale(0.94);
+}
+.page.money .page-narrow {
+  padding-bottom: 90px;
+}
+
+/* add sheet */
+.xp-add {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.xp-add .quick-entry {
+  margin: 0;
+}
+.xp-add .coffee-chip {
+  align-self: flex-start;
+}
+.xp-add-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.xp-add-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 78px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.xp-add-tile:hover {
+  background: var(--hover);
+}
+.xp-add-tile.out svg {
+  color: var(--money-out);
+}
+.xp-add-tile.in svg {
+  color: var(--money-in);
+}
+
+/* wallets: layout switch, list and stack */
+.wallet-view-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.wallet-view-row .hold-hint {
+  margin: 0;
+}
+.segmented.wallet-view {
+  flex: none;
+}
+.segmented.wallet-view button {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+}
+.wallet-grid.as-list {
+  grid-template-columns: 1fr;
+  gap: 0;
+  border-radius: var(--radius-lg, 16px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+.wallet-grid.as-list .wallet-cell + .wallet-cell {
+  border-top: 1px solid var(--border);
+}
+.wallet-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wallet-row:hover {
+  background: var(--hover);
+}
+.wallet-row-logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 28px;
+  border-radius: 7px;
+}
+.wallet-row-logo .wcard-logo {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+}
+.wallet-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wallet-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.wallet-row-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wallet-grid.as-list .wcard-add {
+  aspect-ratio: auto;
+  min-height: 52px;
+  flex-direction: row;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.wallet-grid.as-stack {
+  grid-template-columns: 1fr;
+  gap: 0;
+  max-width: 420px;
+}
+.wallet-grid.as-stack .wallet-cell + .wallet-cell,
+.wallet-grid.as-stack .wallet-cell + .wcard-add {
+  margin-top: -34%;
+}
+.wallet-grid.as-stack .wallet-cell {
+  position: relative;
+  transition: transform 0.2s var(--ease, ease);
+}
+.wallet-grid.as-stack .wallet-cell:hover,
+.wallet-grid.as-stack .wallet-cell:focus-within {
+  z-index: 2;
+  transform: translateY(-14px);
+}
+.wallet-grid.as-stack .wcard {
+  box-shadow: 0 -6px 18px -8px rgba(0, 0, 0, 0.45);
+}
+.wallet-grid.as-stack .wcard-add {
+  position: relative;
+  margin-top: 12px !important;
+  aspect-ratio: auto;
+  min-height: 56px;
+  flex-direction: row;
+}
+
+/* expense rows inside hold/swipe wrappers fill the row (amount on the right) */
+.tx-line > .hold-content {
+  flex: 1;
+  min-width: 0;
+}
+.xp-tabs {
+  background: var(--surface-solid, var(--bar));
+}

@@ -1,5 +1,13 @@
 import {
+  ArrowLeftRight,
   Banknote,
+  Eye,
+  EyeOff,
+  Layers,
+  LayoutGrid,
+  List,
+  PieChart,
+  Target,
   Camera,
   ImagePlus,
   BookOpen,
@@ -85,7 +93,7 @@ import { CoffeeCorner } from '../components/CoffeeCorner';
 import { HeatFilterBar, HeatInsights, HeatLegend, YearHeat } from '../components/SpendingHeat';
 import { heatLevel, type HeatFilter } from '../../shared/heat';
 import { EditedBuiltins, MoneyCategoryEditor, MoneyCategoryList, useCategoryActions } from '../components/MoneyCategories';
-import { WalletCard } from '../components/WalletCard';
+import { CardLogo, WalletCard, hiddenAmount, lookStyle } from '../components/WalletCard';
 import { cardPicture, pickFiles } from '../lib/files';
 import { WalletProviderPicker } from '../components/WalletProviderPicker';
 import { accountLook, providerById, providerKind } from '../../shared/walletProviders';
@@ -159,6 +167,43 @@ interface Props {
 
 type Editing = { tx?: Transaction; date: string; kind: TxKind; accountId?: string } | null;
 
+/** The sections inside Expenses (not the app's bottom bar). */
+type ExpensesTab = 'overview' | 'records' | 'wallets' | 'plans';
+const TAB_KEY = 'vaultlocks.expenses.tab';
+const HIDE_KEY = 'vaultlocks.expenses.hideAmounts';
+const WALLET_VIEW_KEY = 'vaultlocks.expenses.walletView';
+const EXPENSES_TABS: readonly ExpensesTab[] = ['overview', 'records', 'wallets', 'plans'];
+
+function readTab(): ExpensesTab {
+  try {
+    const v = localStorage.getItem(TAB_KEY);
+    return EXPENSES_TABS.includes(v as ExpensesTab) ? (v as ExpensesTab) : 'overview';
+  } catch {
+    return 'overview';
+  }
+}
+function writeTab(t: ExpensesTab) {
+  try {
+    localStorage.setItem(TAB_KEY, t);
+  } catch {
+    /* private mode: not remembered */
+  }
+}
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeFlag(key: string, on: boolean) {
+  try {
+    localStorage.setItem(key, on ? '1' : '0');
+  } catch {
+    /* private mode: not remembered */
+  }
+}
+
 export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }: Props) {
   const toast = useToast();
   const today = dayKey(new Date());
@@ -169,7 +214,22 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
   const [editing, setEditing] = useState<Editing>(null);
   const [setup, setSetup] = useState(false);
   const { currency, monthlyBudget, coffeeBudget } = snap.settings;
-  const money = (v: number, o?: { compact?: boolean; sign?: boolean }) => formatMoney(v, currency, o);
+  const fmt = (v: number, o?: { compact?: boolean; sign?: boolean }) => formatMoney(v, currency, o);
+  // Eye toggle: hides every amount on the Expenses page (remembered on this device).
+  const [hide, setHide] = useState(() => readFlag(HIDE_KEY));
+  const toggleHide = () => {
+    setHide((h) => {
+      writeFlag(HIDE_KEY, !h);
+      return !h;
+    });
+  };
+  const money = (v: number, o?: { compact?: boolean; sign?: boolean }) => (hide ? hiddenAmount(currency) : fmt(v, o));
+  const [tab, setTab] = useState<ExpensesTab>(readTab);
+  const pickTab = (t: ExpensesTab) => {
+    setTab(t);
+    writeTab(t);
+  };
+  const [adding, setAdding] = useState(false);
 
   // "+" in the bottom bar / title bar.
   useEffect(() => {
@@ -240,7 +300,7 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
       const total = before + input.amount;
       const name = input.category === COFFEE ? '☕ Coffee' : moneyCategory(input.category).name;
       setTimeout(
-        () => toast(nudge === 'over' ? tr("{0} budget passed: {1} of {2} this month.", [name, money(total), money(budget)]) : tr("Heads up: {0} of your {1} {2} budget used.", [money(total), money(budget), name])),
+        () => toast(nudge === 'over' ? tr("{0} budget passed: {1} of {2} this month.", [name, fmt(total), fmt(budget)]) : tr("Heads up: {0} of your {1} {2} budget used.", [fmt(total), fmt(budget), name])),
         900
       );
     }
@@ -257,7 +317,7 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
       const t = await save({ kind: 'expense', amount: usual.amount, category: COFFEE, note: usual.note, date: selected, ...(accountId ? { accountId } : {}) });
       setSelected(t.date);
       setMonth(monthOf(t.date));
-      toast(tr("☕ Coffee added: {0}.", [money(t.amount)]));
+      toast(tr("☕ Coffee added: {0}.", [fmt(t.amount)]));
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
@@ -265,10 +325,13 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
     }
   };
 
-  const addQuick = async (e: FormEvent) => {
+  const addQuick = async (e: FormEvent): Promise<boolean> => {
     e.preventDefault();
-    if (busy) return;
-    if (!parsed) return toast(tr("Add an amount, e.g. \"lunch 150\"."), 'error');
+    if (busy) return false;
+    if (!parsed) {
+      toast(tr("Add an amount, e.g. \"lunch 150\"."), 'error');
+      return false;
+    }
     setBusy(true);
     try {
       // Typed "yesterday"/"today" wins; otherwise the record goes on the day selected in the calendar.
@@ -277,9 +340,11 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
       setQuick('');
       setSelected(t.date);
       setMonth(monthOf(t.date));
-      toast(tr("{0} of {1} added.", [t.kind === 'income' ? 'Income' : 'Expense', money(t.amount)]));
+      toast(tr("{0} of {1} added.", [t.kind === 'income' ? 'Income' : 'Expense', fmt(t.amount)]));
+      return true;
     } catch (err) {
       toast(errorMessage(err), 'error');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -296,111 +361,43 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
   const isCurrent = month === monthOf(today);
   const daysLeft = isCurrent ? new Date(parseDay(today).getFullYear(), parseDay(today).getMonth() + 1, 0).getDate() - parseDay(today).getDate() + 1 : 0;
 
+  const budgetButton =
+    monthlyBudget > 0 ? (
+      <button type="button" className={`ms-budget ${budgetLeft < 0 ? 'over' : ''}`} onClick={() => setSetup(true)}>
+        <span className="ms-budget-row">
+          <span className="ms-label">
+            <PiggyBank size={14} aria-hidden /> {tr("Budget")} {money(monthlyBudget)}
+          </span>
+          <span className="ms-budget-left">
+            {budgetLeft >= 0 ? tr("{0} left", [money(budgetLeft)]) : tr("{0} over", [money(-budgetLeft)])}
+            {isCurrent && budgetLeft > 0 && daysLeft > 0 ? tr(" · {0}/day", [money(Math.floor(budgetLeft / daysLeft))]) : ''}
+          </span>
+        </span>
+        <span className="ms-bar" role="img" aria-label={tr("{0}% of budget used", [Math.round(budgetPct)])}>
+          <span style={{ width: `${budgetPct}%` }} />
+        </span>
+      </button>
+    ) : (
+      <button type="button" className="ms-budget empty" onClick={() => setSetup(true)}>
+        <PiggyBank size={15} aria-hidden /> {tr("Set a monthly budget")}
+      </button>
+    );
+  const netWorth = [...accountBalances.values()].reduce((n, v) => n + v, 0);
+  const recent = useMemo(
+    () => [...snap.transactions].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 5),
+    [snap.transactions]
+  );
+  const tabs: [ExpensesTab, string, LucideIcon][] = [
+    ['overview', tr("Overview"), PieChart],
+    ['records', tr("Records"), CalendarDays],
+    ['wallets', tr("Wallets"), Wallet],
+    ['plans', tr("Plans"), Target]
+  ];
+
   return (
     <div className="page money">
       <div className="page-narrow">
         {!mobile && <h1 className="h1 money-title">{tr("Expenses")}</h1>}
-        <section className="money-summary" aria-label={tr("Summary for {0}", [monthLabel(month)])}>
-          <div className="ms-card spent">
-            <span className="ms-label">
-              <TrendingDown size={14} aria-hidden /> {tr("Spent")}
-            </span>
-            <span className="ms-value" title={money(sums.expense)}>{money(sums.expense, { compact: mobile })}</span>
-          </div>
-          <div className="ms-card income">
-            <span className="ms-label">
-              <TrendingUp size={14} aria-hidden /> {tr("Income")}
-            </span>
-            <span className="ms-value" title={money(sums.income)}>{money(sums.income, { compact: mobile })}</span>
-          </div>
-          <div className="ms-card">
-            <span className="ms-label">
-              <Wallet size={14} aria-hidden /> {tr("Balance")}
-            </span>
-            <span className="ms-value" title={money(sums.net, { sign: true })}>{money(sums.net, { sign: true, compact: mobile })}</span>
-          </div>
-          {monthlyBudget > 0 ? (
-            <button type="button" className={`ms-budget ${budgetLeft < 0 ? 'over' : ''}`} onClick={() => setSetup(true)}>
-              <span className="ms-budget-row">
-                <span className="ms-label">
-                  <PiggyBank size={14} aria-hidden /> {tr("Budget")} {money(monthlyBudget)}
-                </span>
-                <span className="ms-budget-left">
-                  {budgetLeft >= 0 ? tr("{0} left", [money(budgetLeft)]) : tr("{0} over", [money(-budgetLeft)])}
-                  {isCurrent && budgetLeft > 0 && daysLeft > 0 ? tr(" · {0}/day", [money(Math.floor(budgetLeft / daysLeft))]) : ''}
-                </span>
-              </span>
-              <span className="ms-bar" role="img" aria-label={tr("{0}% of budget used", [Math.round(budgetPct)])}>
-                <span style={{ width: `${budgetPct}%` }} />
-              </span>
-            </button>
-          ) : (
-            <button type="button" className="ms-budget empty" onClick={() => setSetup(true)}>
-              <PiggyBank size={15} aria-hidden /> {tr("Set a monthly budget")}
-            </button>
-          )}
-        </section>
-
-        <PlansBar snap={snap} onOpen={setPlan} />
-
-        <form className="quick-entry" onSubmit={addQuick}>
-          <input
-            className="input"
-            value={quick}
-            onChange={(e) => setQuick(e.target.value)}
-            placeholder={mobile ? tr("e.g. \"lunch 150\" or \"salary 30k\"") : tr("Type \"lunch 150\", \"grab 85 yesterday\" or \"salary 30k\"")}
-            aria-label={tr("Quick add expense or income")}
-            autoComplete="off"
-            enterKeyHint="done"
-            maxLength={200}
-          />
-          <button type="submit" className="btn primary" disabled={busy || !parsed}>
-            {busy ? <span className="spinner" aria-hidden /> : <Plus size={16} aria-hidden />}
-            <span className="btn-text">{tr("Add")}</span>
-          </button>
-          {quick.trim() && (
-            <div className="quick-preview" aria-live="polite">
-              {parsed ? (
-                <>
-                  <span className="qp-icon">
-                    <MoneyIconFor category={parsed.category} size={14} />
-                  </span>
-                  <span>
-                    {parsed.kind === 'income' ? tr("Money in") : tr("Expense")} · {moneyCategory(parsed.category).name}
-                    {parsed.accountId ? ` · ${snap.accounts.find((a) => a.id === parsed.accountId)?.name ?? ''}` : ''} · <strong>{money(parsed.amount)}</strong>
-                    {' · '}
-                    {/\b(yesterday|kahapon|today|ngayon)\b/i.test(quick) ? dayLabel(parsed.date) : dayLabel(selected)}
-                  </span>
-                  <button
-                    type="button"
-                    className="linkish"
-                    onClick={() =>
-                      setEditing({
-                        date: /\b(yesterday|kahapon|today|ngayon)\b/i.test(quick) ? parsed.date : selected,
-                        kind: parsed.kind,
-                        tx: { id: '', ...parsed, createdAt: '', updatedAt: '' }
-                      })
-                    }
-                  >
-                    {tr("Edit details")}
-                  </button>
-                </>
-              ) : (
-                <span className="dim">{tr("Add an amount, e.g. “lunch 150”.")}</span>
-              )}
-            </div>
-          )}
-        </form>
-        {showUsual && (
-          <div className="coffee-quick">
-            <button type="button" className="coffee-chip" onClick={addUsual} disabled={busy} title={tr("Add your usual coffee to the selected day")}>
-              <Coffee size={15} strokeWidth={1.9} aria-hidden />
-              <span>{tr("Usual coffee")}</span>
-              <strong>{money(usual.amount)}</strong>
-              {usual.accountId && snap.accounts.find((a) => a.id === usual.accountId) && <span className="dim">· {snap.accounts.find((a) => a.id === usual.accountId)!.name}</span>}
-            </button>
-          </div>
-        )}
 
         <header className="money-head">
           <div className="month-switch" role="group" aria-label={tr("Month")}>
@@ -426,6 +423,9 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
               {tr("Today")}
             </button>
           )}
+          <button type="button" className="icon-btn" onClick={toggleHide} aria-pressed={hide} aria-label={hide ? tr("Show amounts") : tr("Hide amounts")} title={hide ? tr("Show amounts") : tr("Hide amounts")}>
+            {hide ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
           <button type="button" className="icon-btn" onClick={() => setSearchOpen(true)} aria-label={tr("Search expenses")} title={tr("Search expenses")}>
             <Search size={18} />
           </button>
@@ -434,128 +434,312 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
           </button>
         </header>
 
+        <nav className="xp-tabs" role="tablist" aria-label={tr("Expenses sections")}>
+          {tabs.map(([id, label, Icon]) => (
+            <button key={id} type="button" role="tab" id={`xp-tab-${id}`} aria-controls={`xp-panel-${id}`} aria-selected={tab === id} className="xp-tab" onClick={() => pickTab(id)}>
+              <Icon size={16} aria-hidden />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
 
-        <div className="money-grid">
-          <section className="card cal" aria-label={tr("Calendar, {0}", [monthLabel(month)])}>
-            <HeatFilterBar txs={snap.transactions} month={month} accounts={snap.accounts} filter={heatFilter} onChange={setHeatFilter} />
-            <Calendar month={month} today={today} selected={selected} byDay={byDay} maxDay={maxDay} dailyBudget={dailyBudget} money={money} onSelect={setSelected} />
-            <HeatLegend onYear={() => setYearOpen(true)} cashIn={[...byDay.values()].some((d) => d.income > 0)} overBudget={dailyBudget ? money(dailyBudget) : undefined} />
-          </section>
+        <div className="xp-panel" role="tabpanel" id={`xp-panel-${tab}`} aria-labelledby={`xp-tab-${tab}`} key={tab}>
+          {tab === 'overview' && (
+            <>
+              <section className={`xp-hero ${hide ? 'is-hidden' : ''}`} aria-label={tr("Summary for {0}", [monthLabel(month)])}>
+                <div className="xp-hero-top">
+                  <span className="xp-hero-label">{snap.accounts.length ? tr("Total balance") : tr("Balance this month")}</span>
+                  <button type="button" className="xp-eye" onClick={toggleHide} aria-pressed={hide} aria-label={hide ? tr("Show amounts") : tr("Hide amounts")}>
+                    {hide ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+                <div className="xp-hero-value">{snap.accounts.length ? money(netWorth) : money(sums.net, { sign: true })}</div>
+                <div className="xp-hero-row">
+                  <span className="xp-hero-stat out">
+                    <TrendingDown size={14} aria-hidden />
+                    <span className="xp-hero-k">{tr("Spent")}</span>
+                    <strong title={money(sums.expense)}>{money(sums.expense, { compact: mobile })}</strong>
+                  </span>
+                  <span className="xp-hero-stat in">
+                    <TrendingUp size={14} aria-hidden />
+                    <span className="xp-hero-k">{tr("Income")}</span>
+                    <strong title={money(sums.income)}>{money(sums.income, { compact: mobile })}</strong>
+                  </span>
+                  <span className="xp-hero-stat">
+                    <Wallet size={14} aria-hidden />
+                    <span className="xp-hero-k">{tr("Net")}</span>
+                    <strong title={money(sums.net, { sign: true })}>{money(sums.net, { sign: true, compact: mobile })}</strong>
+                  </span>
+                </div>
+              </section>
 
-          <section className="card day-panel" aria-label={dayLabel(selected)}>
-            <div className="day-head">
-              <div className="grow">
-                <div className="day-title">{dayLabel(selected)}</div>
-                {dayList.length > 0 && (
-                  <div className="dim small">
-                    {(() => {
-                      const d = totals(dayList);
-                      return d.income ? tr('Spent {0} · Income {1}', [money(d.expense), money(d.income)]) : tr('Spent {0}', [money(d.expense)]);
-                    })()}
-                  </div>
-                )}
+              {budgetButton}
+
+              <div className="section-title">
+                <span className="label">{tr("Spending by category")}</span>
+                <span className="dim small">{monthLabel(month)}</span>
               </div>
-              <button type="button" className="btn sm" onClick={() => setEditing({ date: selected, kind: 'expense' })}>
-                <Plus size={14} aria-hidden /> {tr("Add")}
+              {breakdown.length === 0 ? (
+                <EmptyState card art="category" title={tr("No expenses this month")} text={tr("Tap + to add an expense, or open Records and pick a day.")} />
+              ) : (
+                <ul className="card breakdown">
+                  {breakdown.map(([cat, amount]) => {
+                    const catBudget = budgetFor(cat, snap.settings);
+                    const pct = catBudget > 0 ? Math.min(100, (amount / catBudget) * 100) : (amount / Math.max(1, sums.expense)) * 100;
+                    return (
+                      <li key={cat}>
+                        <HoldArea className="bd-hold" title={moneyCategory(cat).name} items={breakdownActions.itemsFor(moneyCategory(cat))}>
+                          <button type="button" className="bd-row bd-btn" onClick={() => setCategoryView(cat)} aria-label={tr("{0}: {1}. Show details", [moneyCategory(cat).name, money(amount)])}>
+                            <span className="bd-icon">
+                              <MoneyIconFor category={cat} />
+                            </span>
+                            <span className="bd-main">
+                              <span className="bd-top">
+                                <span className="bd-name">{moneyCategory(cat).name}</span>
+                                <span className="bd-amount">
+                                  {money(amount)}
+                                  {catBudget > 0 && <span className="dim"> / {money(catBudget)}</span>}
+                                </span>
+                              </span>
+                              <span className={`bd-bar ${catBudget > 0 ? 'budget' : ''} ${catBudget > 0 && amount > catBudget ? 'over' : ''}`} aria-hidden>
+                                <span style={{ width: `${pct}%` }} />
+                              </span>
+                            </span>
+                            <span className="bd-pct">{Math.round((amount / Math.max(1, sums.expense)) * 100)}%</span>
+                            <ChevronRight size={16} className="bd-chev" aria-hidden />
+                          </button>
+                        </HoldArea>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              <div className="section-title">
+                <span className="label">{tr("Recent")}</span>
+                <button type="button" className="linkish" onClick={() => pickTab('records')}>
+                  {tr("See all")}
+                </button>
+              </div>
+              {recent.length === 0 ? (
+                <div className="day-empty card">
+                  <CalendarDays size={20} aria-hidden />
+                  <span>{tr("No records yet.")}</span>
+                </div>
+              ) : (
+                <ul className="card tx-list xp-recent">
+                  {recent.map((t) => (
+                    <li key={t.id}>
+                      <TxRow tx={t} money={money} account={snap.accounts.find((a) => a.id === t.accountId)?.name} onOpen={() => setEditing({ tx: t, date: t.date, kind: t.kind })} onDelete={delTx.ask} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <CoffeeCorner snap={snap} month={month} money={(v) => money(v)} onBudget={() => setSetup(true)} onChanged={onChanged} />
+            </>
+          )}
+
+          {tab === 'records' && (
+            <>
+              <div className="money-grid">
+                <section className="card cal" aria-label={tr("Calendar, {0}", [monthLabel(month)])}>
+                  <HeatFilterBar txs={snap.transactions} month={month} accounts={snap.accounts} filter={heatFilter} onChange={setHeatFilter} />
+                  <Calendar month={month} today={today} selected={selected} byDay={byDay} maxDay={maxDay} dailyBudget={dailyBudget} money={money} onSelect={setSelected} />
+                  <HeatLegend onYear={() => setYearOpen(true)} cashIn={[...byDay.values()].some((d) => d.income > 0)} overBudget={dailyBudget ? money(dailyBudget) : undefined} />
+                </section>
+
+                <section className="card day-panel" aria-label={dayLabel(selected)}>
+                  <div className="day-head">
+                    <div className="grow">
+                      <div className="day-title">{dayLabel(selected)}</div>
+                      {dayList.length > 0 && (
+                        <div className="dim small">
+                          {(() => {
+                            const d = totals(dayList);
+                            return d.income ? tr('Spent {0} · Income {1}', [money(d.expense), money(d.income)]) : tr('Spent {0}', [money(d.expense)]);
+                          })()}
+                        </div>
+                      )}
+                    </div>
+                    <button type="button" className="btn sm" onClick={() => setEditing({ date: selected, kind: 'expense' })}>
+                      <Plus size={14} aria-hidden /> {tr("Add")}
+                    </button>
+                  </div>
+                  {dayTransfers.length > 0 && (
+                    <ul className="tx-list">
+                      {dayTransfers.map((t) => (
+                        <li key={t.id}>
+                          <TransferRow t={t} snap={snap} onOpen={() => setTransfer({ t })} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {dayList.length === 0 && dayTransfers.length === 0 ? (
+                    <div className="day-empty">
+                      <CalendarDays size={20} aria-hidden />
+                      <span>{tr("Nothing recorded on this day.")}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <ul className="tx-list">
+                        {dayList.map((t) => (
+                          <li key={t.id}>
+                            <TxRow tx={t} money={money} account={snap.accounts.find((a) => a.id === t.accountId)?.name} onOpen={() => setEditing({ tx: t, date: t.date, kind: t.kind })} onDelete={delTx.ask} />
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="hold-hint">{tr("Swipe right, or press and hold, to edit or delete.")}</p>
+                    </>
+                  )}
+                </section>
+              </div>
+
+              <HeatInsights
+                txs={snap.transactions}
+                month={month}
+                today={today}
+                filter={heatFilter}
+                money={(v) => money(v)}
+                onDay={(d) => {
+                  setSelected(d);
+                  document.querySelector('.day-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              />
+              {yearOpen && (
+                <YearHeat
+                  txs={snap.transactions}
+                  start={Number(month.slice(0, 4))}
+                  filter={heatFilter}
+                  onDay={(d) => {
+                    setMonth(monthOf(d));
+                    setSelected(d);
+                    setYearOpen(false);
+                  }}
+                  money={(v) => money(v)}
+                  onClose={() => setYearOpen(false)}
+                  onMonth={(m) => {
+                    setMonth(m);
+                    setSelected(m === monthOf(today) ? today : `${m}-01`);
+                    setYearOpen(false);
+                  }}
+                />
+              )}
+            </>
+          )}
+
+          {tab === 'wallets' && (
+            <WalletsSection
+              accounts={snap.accounts}
+              balances={accountBalances}
+              money={money}
+              currency={currency}
+              hidden={hide}
+              onOpen={setViewingAccount}
+              onAdd={() => setManaging(true)}
+              onDelete={delAccount.ask}
+            />
+          )}
+
+          {tab === 'plans' && (
+            <div className="xp-plans">
+              {budgetButton}
+              <div className="section-title">
+                <span className="label">{tr("Money tools")}</span>
+              </div>
+              <PlansBar snap={snap} onOpen={setPlan} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <button type="button" className="xp-fab" onClick={() => setAdding(true)} aria-label={tr("Add a record")} title={tr("Add a record")}>
+        <Plus size={24} aria-hidden />
+      </button>
+
+      {adding && (
+        <Dialog title={tr("Add")} onClose={() => setAdding(false)} busy={busy} size="narrow">
+          <div className="xp-add">
+            <form className="quick-entry" onSubmit={(e) => void addQuick(e).then((ok) => ok && setAdding(false))}>
+              <input
+                className="input"
+                value={quick}
+                onChange={(e) => setQuick(e.target.value)}
+                placeholder={mobile ? tr("e.g. \"lunch 150\" or \"salary 30k\"") : tr("Type \"lunch 150\", \"grab 85 yesterday\" or \"salary 30k\"")}
+                aria-label={tr("Quick add expense or income")}
+                autoComplete="off"
+                enterKeyHint="done"
+                maxLength={200}
+                autoFocus={!mobile}
+              />
+              <button type="submit" className="btn primary" disabled={busy || !parsed}>
+                {busy ? <span className="spinner" aria-hidden /> : <Plus size={16} aria-hidden />}
+                <span className="btn-text">{tr("Add")}</span>
+              </button>
+              {quick.trim() && (
+                <div className="quick-preview" aria-live="polite">
+                  {parsed ? (
+                    <>
+                      <span className="qp-icon">
+                        <MoneyIconFor category={parsed.category} size={14} />
+                      </span>
+                      <span>
+                        {parsed.kind === 'income' ? tr("Money in") : tr("Expense")} · {moneyCategory(parsed.category).name}
+                        {parsed.accountId ? ` · ${snap.accounts.find((a) => a.id === parsed.accountId)?.name ?? ''}` : ''} · <strong>{fmt(parsed.amount)}</strong>
+                        {' · '}
+                        {/\b(yesterday|kahapon|today|ngayon)\b/i.test(quick) ? dayLabel(parsed.date) : dayLabel(selected)}
+                      </span>
+                      <button
+                        type="button"
+                        className="linkish"
+                        onClick={() => {
+                          setAdding(false);
+                          setEditing({
+                            date: /\b(yesterday|kahapon|today|ngayon)\b/i.test(quick) ? parsed.date : selected,
+                            kind: parsed.kind,
+                            tx: { id: '', ...parsed, createdAt: '', updatedAt: '' }
+                          });
+                        }}
+                      >
+                        {tr("Edit details")}
+                      </button>
+                    </>
+                  ) : (
+                    <span className="dim">{tr("Add an amount, e.g. “lunch 150”.")}</span>
+                  )}
+                </div>
+              )}
+            </form>
+            {showUsual && (
+              <button type="button" className="coffee-chip" onClick={() => void addUsual().then(() => setAdding(false))} disabled={busy} title={tr("Add your usual coffee to the selected day")}>
+                <Coffee size={15} strokeWidth={1.9} aria-hidden />
+                <span>{tr("Usual coffee")}</span>
+                <strong>{fmt(usual.amount)}</strong>
+                {usual.accountId && snap.accounts.find((a) => a.id === usual.accountId) && <span className="dim">· {snap.accounts.find((a) => a.id === usual.accountId)!.name}</span>}
+              </button>
+            )}
+            <div className="xp-add-grid">
+              <button type="button" className="xp-add-tile out" onClick={() => { setAdding(false); setEditing({ date: selected, kind: 'expense' }); }}>
+                <TrendingDown size={20} aria-hidden />
+                <span>{tr("Expense")}</span>
+              </button>
+              <button type="button" className="xp-add-tile in" onClick={() => { setAdding(false); setEditing({ date: selected, kind: 'income' }); }}>
+                <TrendingUp size={20} aria-hidden />
+                <span>{tr("Cash in")}</span>
+              </button>
+              <button type="button" className="xp-add-tile" onClick={() => { setAdding(false); setTransfer({}); }}>
+                <ArrowLeftRight size={20} aria-hidden />
+                <span>{tr("Transfer")}</span>
+              </button>
+              <button type="button" className="xp-add-tile" onClick={() => { setAdding(false); setSplit({ date: selected }); }}>
+                <Users size={20} aria-hidden />
+                <span>{tr("Split bill")}</span>
               </button>
             </div>
-            {dayTransfers.length > 0 && (
-              <ul className="tx-list">
-                {dayTransfers.map((t) => (
-                  <li key={t.id}>
-                    <TransferRow t={t} snap={snap} onOpen={() => setTransfer({ t })} />
-                  </li>
-                ))}
-              </ul>
-            )}
-            {dayList.length === 0 && dayTransfers.length === 0 ? (
-              <div className="day-empty">
-                <CalendarDays size={20} aria-hidden />
-                <span>{tr("Nothing recorded on this day.")}</span>
-              </div>
-            ) : (
-              <>
-              <ul className="tx-list">
-                {dayList.map((t) => (
-                  <li key={t.id}>
-                    <TxRow tx={t} money={money} account={snap.accounts.find((a) => a.id === t.accountId)?.name} onOpen={() => setEditing({ tx: t, date: t.date, kind: t.kind })} onDelete={delTx.ask} />
-                  </li>
-                ))}
-              </ul>
-              <p className="hold-hint">{tr("Swipe right, or press and hold, to edit or delete.")}</p>
-              </>
-            )}
-          </section>
-        </div>
-
-        <HeatInsights txs={snap.transactions} month={month} today={today} filter={heatFilter} money={(v) => money(v)} onDay={(d) => {
-          setSelected(d);
-          document.querySelector('.day-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }} />
-        {yearOpen && (
-          <YearHeat
-            txs={snap.transactions}
-            start={Number(month.slice(0, 4))}
-            filter={heatFilter}
-            onDay={(d) => {
-              setMonth(monthOf(d));
-              setSelected(d);
-              setYearOpen(false);
-            }}
-            money={(v) => money(v)}
-            onClose={() => setYearOpen(false)}
-            onMonth={(m) => {
-              setMonth(m);
-              setSelected(m === monthOf(today) ? today : `${m}-01`);
-              setYearOpen(false);
-            }}
-          />
-        )}
-
-        <CoffeeCorner snap={snap} month={month} money={(v) => money(v)} onBudget={() => setSetup(true)} onChanged={onChanged} />
-
-        <div className="section-title">
-          <span className="label">{tr("Spending by category")}</span>
-          <span className="dim small">{monthLabel(month)}</span>
-        </div>
-        {breakdown.length === 0 ? (
-          <EmptyState card art="category" title={tr("No expenses this month")} text={tr("Type an expense above, or tap a day in the calendar and press Add.")} />
-        ) : (
-          <ul className="card breakdown">
-            {breakdown.map(([cat, amount]) => (
-              <li key={cat}>
-                <HoldArea className="bd-hold" title={moneyCategory(cat).name} items={breakdownActions.itemsFor(moneyCategory(cat))}>
-                <button type="button" className="bd-row bd-btn" onClick={() => setCategoryView(cat)} aria-label={tr("{0}: {1}. Show details", [moneyCategory(cat).name, money(amount)])}>
-                <span className="bd-icon">
-                  <MoneyIconFor category={cat} />
-                </span>
-                <span className="bd-main">
-                  <span className="bd-top">
-                    <span className="bd-name">{moneyCategory(cat).name}</span>
-                    <span className="bd-amount">{money(amount)}</span>
-                  </span>
-                  <span className="bd-bar" aria-hidden>
-                    <span style={{ width: `${(amount / Math.max(1, sums.expense)) * 100}%` }} />
-                  </span>
-                </span>
-                <span className="bd-pct">{Math.round((amount / Math.max(1, sums.expense)) * 100)}%</span>
-                <ChevronRight size={16} className="bd-chev" aria-hidden />
-                </button>
-                </HoldArea>
-              </li>
-            ))}
-          </ul>
-        )}
-        <WalletsSection
-          accounts={snap.accounts}
-          balances={accountBalances}
-          money={money}
-          currency={currency}
-          onOpen={setViewingAccount}
-          onAdd={() => setManaging(true)}
-          onDelete={delAccount.ask}
-        />
-      </div>
+            <p className="dim small">{tr("Records go on {0} unless you type “yesterday”.", [dayLabel(selected)])}</p>
+          </div>
+        </Dialog>
+      )}
 
       {transfer && <TransferEditor snap={snap} initial={transfer.t} onClose={() => setTransfer(null)} onChanged={onChanged} />}
       {split && <SplitBill snap={snap} initial={split} onClose={() => setSplit(null)} onChanged={onChanged} />}
@@ -617,7 +801,7 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
             setSelected(t.date);
             setMonth(monthOf(t.date));
             setEditing(null);
-            toast(input.id ? tr("Changes saved.") : t.kind === 'income' ? tr("Cash added: {0}.", [money(t.amount)]) : tr("Expense added: {0}.", [money(t.amount)]));
+            toast(input.id ? tr("Changes saved.") : t.kind === 'income' ? tr("Cash added: {0}.", [fmt(t.amount)]) : tr("Expense added: {0}.", [fmt(t.amount)]));
           }}
           onDelete={async (id) => {
             await unwrap(api.vault.deleteTransaction(id));
@@ -1929,6 +2113,8 @@ function themeSwatch(id: WalletThemeId): React.CSSProperties {
   return { background: `linear-gradient(135deg, ${t.from}, ${t.to})` };
 }
 
+type WalletView = 'grid' | 'list' | 'stack';
+
 const KIND_GROUP: Record<AccountKind, string> = { cash: 'Cash', ewallet: 'E-wallets', bank: 'Bank accounts', credit: 'Credit cards', other: 'Other' };
 
 /**
@@ -1940,6 +2126,7 @@ function WalletsSection({
   balances: bal,
   money,
   currency,
+  hidden,
   onOpen,
   onAdd,
   onDelete
@@ -1948,12 +2135,29 @@ function WalletsSection({
   balances: Map<string, number>;
   money: (v: number, o?: { sign?: boolean; compact?: boolean }) => string;
   currency: string;
+  hidden?: boolean;
   onOpen: (id: string) => void;
   onAdd: () => void;
   onDelete: (a: MoneyAccount) => void;
 }) {
   const [filter, setFilter] = useState<AccountKind | 'all'>('all');
   const [q, setQ] = useState('');
+  const [view, setView] = useState<WalletView>(() => {
+    try {
+      const v = localStorage.getItem(WALLET_VIEW_KEY);
+      return v === 'list' || v === 'stack' ? v : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const pickView = (v: WalletView) => {
+    setView(v);
+    try {
+      localStorage.setItem(WALLET_VIEW_KEY, v);
+    } catch {
+      /* not remembered */
+    }
+  };
   const kinds = ACCOUNT_KIND_ORDER.filter((k) => accounts.some((a) => a.kind === k));
   const assets = accounts.reduce((n, a) => n + Math.max(0, bal.get(a.id) ?? 0), 0);
   const debts = accounts.reduce((n, a) => n + Math.min(0, bal.get(a.id) ?? 0), 0);
@@ -2001,22 +2205,42 @@ function WalletsSection({
             </button>
           ))}
         </div>
-        {accounts.length > 0 && <p className="hold-hint">{tr("Press and hold a card to remove it.")}</p>}
+        {accounts.length > 0 && (
+          <div className="wallet-view-row">
+            <p className="hold-hint">{tr("Press and hold a card to remove it.")}</p>
+            <div className="segmented wallet-view" role="group" aria-label={tr("Layout")}>
+              {(
+                [
+                  ['grid', tr("Grid"), LayoutGrid],
+                  ['list', tr("List"), List],
+                  ['stack', tr("Stack"), Layers]
+                ] as [WalletView, string, LucideIcon][]
+              ).map(([v, label, Icon]) => (
+                <button key={v} type="button" aria-pressed={view === v} aria-label={label} title={label} onClick={() => pickView(v)}>
+                  <Icon size={15} aria-hidden />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {shown.length === 0 ? (
         <div className="day-empty">{accounts.length ? tr("No account matches “{0}”.", [q]) : tr("No accounts yet.")}</div>
       ) : (
-        ACCOUNT_KIND_ORDER.filter((k) => shown.some((a) => a.kind === k)).map((k, gi, groups) => {
-          const group = shown.filter((a) => a.kind === k);
+        // Stack: one pile of every card; grid and list: one group per kind.
+        (view === 'stack'
+          ? [['all', tr("All accounts"), shown] as const]
+          : ACCOUNT_KIND_ORDER.filter((k) => shown.some((a) => a.kind === k)).map((k) => [k, KIND_GROUP[k], shown.filter((a) => a.kind === k)] as const)
+        ).map(([k, title, group], gi, groups) => {
           const total = group.reduce((n, a) => n + (bal.get(a.id) ?? 0), 0);
           return (
             <div key={k} className="wallet-group">
               <div className="wg-head">
-                <span>{KIND_GROUP[k]}</span>
+                <span>{title}</span>
                 <span className={total < 0 ? 'mc-out' : ''}>{money(total)}</span>
               </div>
-              <div className="wallet-grid">
+              <div className={`wallet-grid ${view === 'list' ? 'as-list' : view === 'stack' ? 'as-stack' : ''}`}>
                 {group.map((a) => {
                   const b = bal.get(a.id) ?? 0;
                   const items = [
@@ -2025,7 +2249,21 @@ function WalletsSection({
                   ];
                   return (
                     <HoldArea key={a.id} className="wallet-cell" title={a.name} onDelete={() => onDelete(a)} items={items}>
+                      {view === 'list' ? (
+                        <button type="button" className="wallet-row" onClick={() => onOpen(a.id)} aria-label={tr("{0}, balance {1}. Press and hold for more.", [a.name, money(b)])}>
+                          <span className="wallet-row-logo" style={lookStyle(accountLook(a))}>
+                            <CardLogo look={accountLook(a)} letter={(a.name.trim()[0] ?? '?').toUpperCase()} />
+                          </span>
+                          <span className="wallet-row-main">
+                            <span className="wallet-row-name">{a.name}</span>
+                            <span className="dim small">{KIND_GROUP[a.kind]}{a.last4 ? ` · •••• ${a.last4}` : ''}</span>
+                          </span>
+                          <span className={`wallet-row-amount ${b < 0 ? 'mc-out' : ''}`}>{money(b)}</span>
+                          <ChevronRight size={16} className="dim" aria-hidden />
+                        </button>
+                      ) : (
                       <WalletCard
+                        hidden={hidden}
                         account={a}
                         balance={b}
                         currency={currency}
@@ -2033,6 +2271,7 @@ function WalletsSection({
                         label={tr("{0}, balance {1}. Press and hold for more.", [a.name, money(b)])}
                         menu={{ title: a.name, items }}
                       />
+                      )}
                     </HoldArea>
                   );
                 })}

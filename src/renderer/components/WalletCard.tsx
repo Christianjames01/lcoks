@@ -57,7 +57,7 @@ function cardAmount(minor: number, currency: string): string {
 }
 
 /** "₱•••••" while balances are hidden. */
-function hiddenAmount(currency: string): string {
+export function hiddenAmount(currency: string): string {
   try {
     const sym = new Intl.NumberFormat(undefined, { style: 'currency', currency }).formatToParts(0).find((p) => p.type === 'currency')?.value;
     return `${sym ?? currency}•••••`;
@@ -162,7 +162,9 @@ export function WalletCard({
         <div className="wcard-bottom">
           <div className="wcard-bal">
             <span className="wcard-label">{credit ? tr("Balance owed") : tr("Balance")}</span>
-            <span className={`wcard-amount ${hidden ? 'is-hidden' : ''}`}>{amount}</span>
+            <span className={`wcard-amount ${hidden ? 'is-hidden' : ''} ${amount.length > 13 ? 'xlong' : amount.length > 10 ? 'long' : ''}`} title={amount}>
+              {amount}
+            </span>
           </div>
           {network !== 'none' && <NetworkMark network={network} />}
         </div>
