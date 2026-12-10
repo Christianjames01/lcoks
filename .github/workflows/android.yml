@@ -33,6 +33,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
@@ -70,8 +71,14 @@ jobs:
         run: |
           chmod +x gradlew
           set +e
-          ./gradlew assembleRelease --no-daemon --stacktrace -PversionCode=${{ github.run_number }} -PversionName=$VERSION 2>&1 | tee gradle.log
-          status=${PIPESTATUS[0]}
+          # Downloads from Maven repositories sometimes fail on CI (429 Too Many Requests): try up to 3 times.
+          for attempt in 1 2 3; do
+            ./gradlew assembleRelease --no-daemon --stacktrace -PversionCode=${{ github.run_number }} -PversionName=$VERSION 2>&1 | tee gradle.log
+            status=${PIPESTATUS[0]}
+            if [ "$status" -eq 0 ] || ! grep -qE 'Could not (resolve|GET|get resource)|Too Many Requests|Read timed out' gradle.log; then break; fi
+            echo "::warning::Dependency download failed on attempt $attempt - retrying in 60s"
+            sleep 60
+          done
           if [ "$status" -ne 0 ]; then
             # Surface the actual Gradle/compiler error as a (public) annotation.
             { grep -E '\.(java|kt|xml):[0-9]+.*[Ee]rror' gradle.log; grep -A6 'What went wrong' gradle.log; grep -E 'Caused by|build\.gradle' gradle.log | head -15; } | head -60 > err.txt
