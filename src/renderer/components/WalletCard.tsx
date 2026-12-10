@@ -162,7 +162,7 @@ export function WalletCard({
         <div className="wcard-bottom">
           <div className="wcard-bal">
             <span className="wcard-label">{credit ? tr("Balance owed") : tr("Balance")}</span>
-            <span className={`wcard-amount ${hidden ? 'is-hidden' : ''} ${amount.length > 13 ? 'xlong' : amount.length > 10 ? 'long' : ''}`} title={amount}>
+            <span className={`wcard-amount ${hidden ? 'is-hidden' : ''} ${amount.length > 11 ? 'xlong' : amount.length > 8 ? 'long' : ''}`} title={amount}>
               {amount}
             </span>
           </div>

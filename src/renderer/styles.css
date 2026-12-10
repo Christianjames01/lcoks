@@ -10662,3 +10662,20 @@ button.mp-card {
   border-color: #fff;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
 }
+
+/* real logos: shown as the bank's own app icon (rounded square), not a white circle */
+.wcard-logo:has(img) {
+  width: clamp(18px, 14cqw, 36px);
+  height: clamp(18px, 14cqw, 36px);
+  border-radius: 26%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.wcard-logo:has(img) img {
+  padding: 0;
+  object-fit: cover;
+}
+.wface .wcard-logo:has(img) {
+  width: 34px;
+  height: 34px;
+}
