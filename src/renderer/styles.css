@@ -10317,10 +10317,13 @@ button.mp-card {
   padding: 18px 18px 16px;
   border-radius: 22px;
   color: #fff;
+  --hero-bg: linear-gradient(135deg, #2a2a2e 0%, #161618 55%, #050506 100%);
+  --hero-glow: rgba(0, 0, 0, 0.6);
   background:
-    radial-gradient(120% 90% at 100% 0%, rgba(255, 255, 255, 0.18), transparent 55%),
-    linear-gradient(135deg, #1d4ed8 0%, #4f46e5 55%, #7c3aed 100%);
-  box-shadow: 0 12px 30px -14px rgba(59, 72, 220, 0.7);
+    radial-gradient(120% 90% at 100% 0%, rgba(255, 255, 255, 0.14), transparent 55%),
+    var(--hero-bg);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 30px -14px var(--hero-glow);
 }
 .xp-hero::after {
   content: '';
@@ -10624,4 +10627,38 @@ button.mp-card {
   .stack-slide {
     transition: none;
   }
+}
+
+/* Total balance card colours (black is the default) */
+.xp-hero[data-color='blue'], .xp-hero-swatch[data-color='blue'] { --hero-bg: linear-gradient(135deg, #1d4ed8 0%, #4f46e5 55%, #7c3aed 100%); --hero-glow: rgba(59, 72, 220, 0.7); }
+.xp-hero[data-color='green'], .xp-hero-swatch[data-color='green'] { --hero-bg: linear-gradient(135deg, #059669 0%, #0f766e 55%, #134e4a 100%); --hero-glow: rgba(5, 150, 105, 0.6); }
+.xp-hero[data-color='purple'], .xp-hero-swatch[data-color='purple'] { --hero-bg: linear-gradient(135deg, #9333ea 0%, #7e22ce 55%, #4c1d95 100%); --hero-glow: rgba(147, 51, 234, 0.6); }
+.xp-hero[data-color='red'], .xp-hero-swatch[data-color='red'] { --hero-bg: linear-gradient(135deg, #e11d48 0%, #be123c 55%, #7f1d1d 100%); --hero-glow: rgba(225, 29, 72, 0.6); }
+.xp-hero[data-color='orange'], .xp-hero-swatch[data-color='orange'] { --hero-bg: linear-gradient(135deg, #f97316 0%, #ea580c 55%, #9a3412 100%); --hero-glow: rgba(249, 115, 22, 0.6); }
+.xp-hero[data-color='gold'], .xp-hero-swatch[data-color='gold'] { --hero-bg: linear-gradient(135deg, #d4a017 0%, #a16207 55%, #713f12 100%); --hero-glow: rgba(212, 160, 23, 0.55); }
+.xp-hero-swatch[data-color='black'] { --hero-bg: linear-gradient(135deg, #3a3a3e 0%, #111113 100%); }
+.xp-hero-btns {
+  display: flex;
+  gap: 8px;
+}
+.xp-hero-colors {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 4px 0 2px;
+}
+.xp-hero-swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: var(--hero-bg);
+  cursor: pointer;
+}
+.xp-hero-swatch[aria-pressed='true'] {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
 }

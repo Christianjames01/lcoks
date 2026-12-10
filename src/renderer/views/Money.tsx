@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   Banknote,
+  Palette,
   Eye,
   EyeOff,
   Layers,
@@ -166,6 +167,26 @@ interface Props {
 type Editing = { tx?: Transaction; date: string; kind: TxKind; accountId?: string } | null;
 
 const HIDE_KEY = 'vaultlocks.expenses.hideAmounts';
+const HERO_KEY = 'vaultlocks.expenses.heroColor';
+/** Colours for the Total balance card (black first: the default). */
+const HERO_COLORS = [
+  ['black', 'Black'],
+  ['blue', 'Blue'],
+  ['green', 'Green'],
+  ['purple', 'Purple'],
+  ['red', 'Red'],
+  ['orange', 'Orange'],
+  ['gold', 'Gold']
+] as const;
+type HeroColor = (typeof HERO_COLORS)[number][0];
+function readHeroColor(): HeroColor {
+  try {
+    const v = localStorage.getItem(HERO_KEY);
+    return HERO_COLORS.some(([id]) => id === v) ? (v as HeroColor) : 'black';
+  } catch {
+    return 'black';
+  }
+}
 const WALLET_VIEW_KEY = 'vaultlocks.expenses.walletView';
 function readFlag(key: string): boolean {
   try {
@@ -203,6 +224,17 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
   };
   const money = (v: number, o?: { compact?: boolean; sign?: boolean }) => (hide ? hiddenAmount(currency) : fmt(v, o));
   const [adding, setAdding] = useState(false);
+  const [heroColor, setHeroColor] = useState<HeroColor>(readHeroColor);
+  const [pickingColor, setPickingColor] = useState(false);
+  const pickHeroColor = (c: HeroColor) => {
+    setHeroColor(c);
+    setPickingColor(false);
+    try {
+      localStorage.setItem(HERO_KEY, c);
+    } catch {
+      /* not remembered */
+    }
+  };
 
   // "+" in the bottom bar / title bar.
   useEffect(() => {
@@ -404,13 +436,25 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
         </header>
 
         <div className="xp-panel">
-              <section className={`xp-hero ${hide ? 'is-hidden' : ''}`} aria-label={tr("Summary for {0}", [monthLabel(month)])}>
+              <section className={`xp-hero ${hide ? 'is-hidden' : ''}`} data-color={heroColor} aria-label={tr("Summary for {0}", [monthLabel(month)])}>
                 <div className="xp-hero-top">
                   <span className="xp-hero-label">{snap.accounts.length ? tr("Total balance") : tr("Balance this month")}</span>
-                  <button type="button" className="xp-eye" onClick={toggleHide} aria-pressed={hide} aria-label={hide ? tr("Show amounts") : tr("Hide amounts")}>
-                    {hide ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
+                  <span className="xp-hero-btns">
+                    <button type="button" className="xp-eye" onClick={() => setPickingColor((v) => !v)} aria-expanded={pickingColor} aria-label={tr("Card colour")} title={tr("Card colour")}>
+                      <Palette size={16} />
+                    </button>
+                    <button type="button" className="xp-eye" onClick={toggleHide} aria-pressed={hide} aria-label={hide ? tr("Show amounts") : tr("Hide amounts")}>
+                      {hide ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </span>
                 </div>
+                {pickingColor && (
+                  <div className="xp-hero-colors" role="group" aria-label={tr("Card colour")}>
+                    {HERO_COLORS.map(([id, label]) => (
+                      <button key={id} type="button" className="xp-hero-swatch" data-color={id} aria-pressed={heroColor === id} aria-label={tr(label)} title={tr(label)} onClick={() => pickHeroColor(id)} />
+                    ))}
+                  </div>
+                )}
                 <div className="xp-hero-value">{snap.accounts.length ? money(netWorth) : money(sums.net, { sign: true })}</div>
                 <div className="xp-hero-row">
                   <span className="xp-hero-stat out">
@@ -599,7 +643,7 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
       </div>
 
       {adding && (
-        <Dialog title={tr("Add")} onClose={() => setAdding(false)} busy={busy} size="narrow">
+        <Dialog title={tr("Add")} onClose={() => setAdding(false)} busy={busy} size="narrow" placement="center">
           <div className="xp-add">
             <form className="quick-entry" onSubmit={(e) => void addQuick(e).then((ok) => ok && setAdding(false))}>
               <input
