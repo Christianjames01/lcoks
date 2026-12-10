@@ -2,7 +2,7 @@ import { CalendarDays, CopyCheck, ListTodo, House, Layers, Lock, Wallet, Menu, P
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { calendarNotifications } from '../../shared/calendar';
 import { setLinkedLooks } from '../../shared/cards';
-import { setCustomMoneyCategories } from '../../shared/money';
+import { setCustomMoneyCategories, walletTheme } from '../../shared/money';
 import { taskNotifications } from '../../shared/tasks';
 import { planNotifications } from '../../shared/plans';
 import { widgetData } from '../lib/widget';
@@ -483,8 +483,8 @@ export function VaultApp({ version }: { version: string }) {
 
   const tab = tabOf(route);
   const bellCount = unreadCount(snap, bellNow);
-  // Vault cards use the colour/style chosen for the Expenses card with the same name.
-  setLinkedLooks(snap.accounts);
+  // Vault cards use the look of the Expenses (Wallet) card with the same name.
+  setLinkedLooks(snap.accounts.map((a) => ({ ...a, theme: a.theme ?? (a.providerId ? undefined : walletTheme(a)) })));
   setCustomMoneyCategories(snap.moneyCategories, snap.moneyCategoryEdits);
 
   return (

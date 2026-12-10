@@ -20,7 +20,8 @@ import {
 } from '../shared/calendar';
 import { BUILTIN_CATEGORIES, BUILTIN_IDS } from '../shared/categories';
 import { MAX_TASK_CATEGORIES, TASK_CATEGORY_IDS, type Task, type TaskCategory, type TaskInput, type TaskReminder } from '../shared/tasks';
-import { CUSTOM_MONEY_ICONS, DEFAULT_ACCOUNTS, MAX_ACCOUNTS, MAX_AMOUNT, MAX_MONEY_CATEGORIES, MONEY_CATEGORIES, isHexColor, MONEY_CATEGORY_IDS, defaultCategory, isDayKey, type AccountKind, type MoneyAccount, type MoneyCategory, type MoneyCategoryEdit, type MoneyIcon, type Transaction, type TransactionInput } from '../shared/money';
+import { CUSTOM_MONEY_ICONS, DEFAULT_ACCOUNTS, MAX_ACCOUNTS, MAX_AMOUNT, MAX_MONEY_CATEGORIES, MONEY_CATEGORIES, isCardNetwork, isCardPicture, isHexColor, isWalletTheme, MONEY_CATEGORY_IDS, defaultCategory, isDayKey, type AccountKind, type MoneyAccount, type MoneyCategory, type MoneyCategoryEdit, type MoneyIcon, type Transaction, type TransactionInput } from '../shared/money';
+import { CUSTOM_PROVIDER, isProviderId } from '../shared/walletProviders';
 import { validateReceipt } from '../shared/receipt';
 import { LIMITS_PLANS, validateBill, validateCategoryBudgets, validateDebt, validateGoal, validateTransfer } from './plansSchema';
 import {
@@ -672,6 +673,10 @@ export function validateAccountInput(input: unknown): Omit<MoneyAccount, 'id'> &
   const color = isHexColor(i.color) ? i.color.toLowerCase() : undefined;
   const style = i.style === 'solid' || i.style === 'glass' || i.style === 'black' ? i.style : undefined;
   const last4 = typeof i.last4 === 'string' && /^\d{4}$/.test(i.last4) ? i.last4 : undefined;
+  const theme = isWalletTheme(i.theme) ? i.theme : undefined;
+  const network = isCardNetwork(i.network) ? i.network : undefined;
+  const picture = isCardPicture(i.picture) ? i.picture : undefined;
+  const providerId = isProviderId(i.providerId) && i.providerId !== CUSTOM_PROVIDER ? i.providerId : undefined;
   return {
     id,
     name,
@@ -679,7 +684,11 @@ export function validateAccountInput(input: unknown): Omit<MoneyAccount, 'id'> &
     opening: opening as number,
     ...(color ? { color } : {}),
     ...(style ? { style } : {}),
-    ...(last4 ? { last4 } : {})
+    ...(last4 ? { last4 } : {}),
+    ...(theme ? { theme } : {}),
+    ...(network ? { network } : {}),
+    ...(picture ? { picture } : {}),
+    ...(providerId ? { providerId } : {})
   };
 }
 

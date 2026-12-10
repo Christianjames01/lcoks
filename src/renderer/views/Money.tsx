@@ -1,5 +1,7 @@
 import {
   Banknote,
+  Camera,
+  ImagePlus,
   BookOpen,
   CreditCard,
   Search,
@@ -56,10 +58,10 @@ import {
   parseQuick,
   totals,
   ACCOUNT_KIND_ORDER,
-  accountColor,
-  CARD_COLORS,
-  CARD_STYLES,
-  type CardStyle,
+  walletTheme,
+  WALLET_THEMES,
+  type CardNetwork,
+  type WalletTheme as WalletThemeId,
   balances,
   type AccountKind,
   type MoneyAccount,
@@ -83,7 +85,10 @@ import { CoffeeCorner } from '../components/CoffeeCorner';
 import { HeatFilterBar, HeatInsights, HeatLegend, YearHeat } from '../components/SpendingHeat';
 import { heatLevel, type HeatFilter } from '../../shared/heat';
 import { EditedBuiltins, MoneyCategoryEditor, MoneyCategoryList, useCategoryActions } from '../components/MoneyCategories';
-import { ColorPicker } from '../components/ColorPicker';
+import { WalletCard } from '../components/WalletCard';
+import { cardPicture, pickFiles } from '../lib/files';
+import { WalletProviderPicker } from '../components/WalletProviderPicker';
+import { accountLook, providerById, providerKind } from '../../shared/walletProviders';
 import { HoldArea } from '../components/HoldActions';
 import { useToast } from '../components/Toast';
 import { api, errorMessage, unwrap } from '../lib/api';
@@ -545,6 +550,7 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
           accounts={snap.accounts}
           balances={accountBalances}
           money={money}
+          currency={currency}
           onOpen={setViewingAccount}
           onAdd={() => setManaging(true)}
           onDelete={delAccount.ask}
@@ -990,21 +996,15 @@ function TxEditor({
               <span className="label">{kind === 'income' ? tr("Add to") : tr("Paid with")}</span>
               <div className="pick-cards" role="radiogroup" aria-label={tr("Account")}>
                 {accounts.map((a) => (
-                  <button
+                  <WalletCard
                     key={a.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={accountId === a.id}
-                    className={`pick-card kind-${a.kind}`}
-                    style={cardStyle(a)}
-                    onClick={() => setAccountId(accountId === a.id ? undefined : a.id)}
-                  >
-                    <span className="pick-top">
-                      <AccountIcon kind={a.kind} size={14} />
-                      <span className="pick-name">{a.name}</span>
-                    </span>
-                    <span className="pick-bal">{money(bal.get(a.id) ?? 0)}</span>
-                  </button>
+                    account={a}
+                    balance={bal.get(a.id) ?? 0}
+                    currency={currency}
+                    checked={accountId === a.id}
+                    label={`${a.name}, ${money(bal.get(a.id) ?? 0)}`}
+                    onOpen={() => setAccountId(accountId === a.id ? undefined : a.id)}
+                  />
                 ))}
               </div>
               {(() => {
@@ -1591,14 +1591,35 @@ function AccountEditor({
   const [kind, setKind] = useState<AccountKind>(account?.kind ?? 'ewallet');
   const [opening, setOpening] = useState(account && account.opening ? fromMinor(Math.abs(account.opening)) : '');
   const [negative, setNegative] = useState((account?.opening ?? 0) < 0);
-  const [color, setColor] = useState(account?.color ?? '');
-  const [style, setStyle] = useState<CardStyle>(account?.style ?? 'gradient');
+  const [theme, setTheme] = useState<WalletThemeId | ''>(account?.theme ?? '');
+  const [network, setNetwork] = useState<CardNetwork | ''>(account?.network ?? '');
   const [last4, setLast4] = useState(account?.last4 ?? '');
-  const [picker, setPicker] = useState(false);
+  const [picture, setPicture] = useState(account?.picture ?? '');
+  const [providerId, setProviderId] = useState(account?.providerId ?? '');
+  // A new wallet starts by picking its bank / e-wallet.
+  const [choosing, setChoosing] = useState(!account);
+  const provider = providerById(providerId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const preview = { name: name.trim() || 'Account', kind, color: color || undefined, style };
-  const auto = accountColor({ name: name.trim() || 'Account', kind });
+  // A new account has no id yet: preview "Auto" with a stand-in one, and save what was shown.
+  const [draftId] = useState(() => account?.id ?? globalThis.crypto.randomUUID());
+  // Colour picked before card themes existed: still steers the automatic theme.
+  const base = { id: draftId, name: name.trim() || 'Account', kind, color: account?.color, providerId: providerId || undefined };
+  const autoTheme = walletTheme(base);
+  // What "Auto" looks like: the provider's colours, or the automatic theme.
+  const autoBackground = accountLook(base).background;
+  const preview = { ...base, theme: theme || undefined, network: network || undefined, last4: last4.length === 4 ? last4 : undefined, picture: picture || undefined };
+  const pickPicture = async (source: 'camera' | 'gallery') => {
+    const [file] = await pickFiles(source);
+    if (!file) return;
+    try {
+      setPicture(await cardPicture(file));
+      setError(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+  const previewMinor = (opening.trim() ? toMinor(opening) : 0) ?? 0;
 
   const save = async () => {
     if (!name.trim()) return setError(tr("Enter a name, e.g. GCash."));
@@ -1614,9 +1635,15 @@ function AccountEditor({
           name: name.trim(),
           kind,
           opening: kind === 'credit' || negative ? -minor : minor,
-          ...(color ? { color } : {}),
-          ...(style !== 'gradient' ? { style } : {}),
-          ...(last4 ? { last4 } : {})
+          // Older look settings are kept as they were.
+          ...(account?.color ? { color: account.color } : {}),
+          ...(account?.style ? { style: account.style } : {}),
+          ...(last4 ? { last4 } : {}),
+          // A custom wallet keeps the automatic theme it was shown with; a provider's wallet follows the provider.
+          ...(theme || (!account && !provider) ? { theme: theme || autoTheme } : {}),
+          ...(provider ? { providerId: provider.id } : {}),
+          ...(network ? { network } : {}),
+          ...(picture ? { picture } : {})
         })
       );
       await onSaved();
@@ -1630,6 +1657,7 @@ function AccountEditor({
     <Dialog
       placement="center"
       title={account ? tr("Edit account") : tr("Add account")}
+      subtitle={choosing ? tr("Pick your bank or e-wallet") : undefined}
       size="narrow"
       onClose={onClose}
       busy={busy}
@@ -1643,12 +1671,32 @@ function AccountEditor({
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             {tr("Cancel")}
           </button>
-          <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
-            {tr("Save")}
-          </button>
+          {!choosing && (
+            <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
+              {tr("Save")}
+            </button>
+          )}
         </>
       }
     >
+      {choosing ? (
+        <WalletProviderPicker
+          value={providerId || undefined}
+          currency={currency}
+          onPick={(p, customName) => {
+            const before = provider?.name;
+            if (p) {
+              // Fill the name unless one was typed; a new wallet also takes the provider's usual type.
+              if (!name.trim() || name.trim() === before) setName(p.name);
+              if (!account) setKind(providerKind(p));
+            } else if (customName && (!name.trim() || name.trim() === before)) setName(customName);
+            else if (name.trim() === before) setName('');
+            setProviderId(p?.id ?? '');
+            setTheme('');
+            setChoosing(false);
+          }}
+        />
+      ) : (
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -1656,17 +1704,15 @@ function AccountEditor({
         }}
       >
         <div className="card-preview" aria-hidden>
-          <div className="wallet-card" style={cardStyle(preview)}>
-            <span className="wc-top">
-              <span className="wc-badge">{initials(preview.name)}</span>
-              <span className="wc-name">{preview.name}</span>
-            </span>
-            <span className="wc-kind">
-              {kind === 'credit' ? tr("Credit card · owed") : kind === 'cash' ? tr("On hand") : ACCOUNT_KIND_NAMES.find(([x]) => x === kind)?.[1]}
-              {last4 && <span className="wc-num"> · •••• {last4}</span>}
-            </span>
-            <span className="wc-label">{kind === 'credit' ? tr("Balance owed") : tr("Balance")}</span>
-            <span className="wc-amount">{opening.trim() ? opening : '0'}</span>
+          <WalletCard account={preview} balance={kind === 'credit' || negative ? -previewMinor : previewMinor} currency={currency} />
+        </div>
+        <div className="field provider-row">
+          <span className="label">{tr("Bank / e-wallet")}</span>
+          <div className="provider-current">
+            <span>{provider ? provider.name : tr("Custom / Other")}</span>
+            <button type="button" className="btn sm" onClick={() => setChoosing(true)}>
+              {tr("Change")}
+            </button>
           </div>
         </div>
         <div className="field">
@@ -1693,34 +1739,50 @@ function AccountEditor({
           )}
           <div className="help-text">{tr("How much was in it before you started tracking.")}</div>
         </div>
-        <div className="field card-look" style={{ marginTop: 16 }}>
-          <span className="label">{tr("Card color")}</span>
-          <div className="swatches" role="radiogroup" aria-label={tr("Card color")}>
-            <button type="button" role="radio" aria-checked={!color} className="swatch auto" style={{ background: auto.bg }} onClick={() => setColor('')} title={tr("Automatic")}>
+        <div className="field" style={{ marginTop: 16 }}>
+          <span className="label">{tr("Card photo")}</span>
+          <div className="card-photo-row">
+            {picture && <img className="card-photo-thumb" src={picture} alt={tr("Card photo")} />}
+            <button type="button" className="btn sm" onClick={() => void pickPicture('camera')}>
+              <Camera size={14} aria-hidden /> {tr("Take photo")}
+            </button>
+            <button type="button" className="btn sm" onClick={() => void pickPicture('gallery')}>
+              <ImagePlus size={14} aria-hidden /> {tr("Choose photo")}
+            </button>
+            {picture && (
+              <button type="button" className="btn sm ghost" onClick={() => setPicture('')}>
+                {tr("Remove")}
+              </button>
+            )}
+          </div>
+          <div className="help-text">{tr("A photo of your real card is shown as the card. It stays encrypted in your vault.")}</div>
+        </div>
+        <div className="field card-look">
+          <span className="label">{picture ? tr("Card theme (when there is no photo)") : tr("Card theme")}</span>
+          <div className="swatches" role="radiogroup" aria-label={tr("Card theme")}>
+            <button type="button" role="radio" aria-checked={!theme} className="swatch auto theme-swatch" style={{ background: autoBackground }} onClick={() => setTheme('')} title={tr("Automatic")}>
               {tr("Auto")}
             </button>
-            {CARD_COLORS.map((c) => (
-              <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={c} className="swatch" style={{ background: c }} onClick={() => setColor(c)} />
+            {WALLET_THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={theme === t.id}
+                aria-label={tr(t.label)}
+                title={tr(t.label)}
+                className="swatch theme-swatch"
+                style={themeSwatch(t.id)}
+                onClick={() => setTheme(t.id)}
+              />
             ))}
-            <button
-              type="button"
-              className={`swatch custom ${color && !CARD_COLORS.includes(color) ? 'on' : ''}`}
-              title={tr("Custom color")}
-              aria-label={tr("Pick a custom color")}
-              aria-expanded={picker}
-              style={color && !CARD_COLORS.includes(color) ? { background: color } : undefined}
-              onClick={() => setPicker((p) => !p)}
-            >
-              <span aria-hidden>+</span>
-            </button>
           </div>
-          {picker && <ColorPicker value={color || auto.bg} onChange={setColor} />}
         </div>
         <div className="field">
-          <span className="label">{tr("Card style")}</span>
-          <div className="segmented" role="group" aria-label={tr("Card style")}>
-            {CARD_STYLES.map(([k, label]) => (
-              <button key={k} type="button" aria-pressed={style === k} onClick={() => setStyle(k)}>
+          <span className="label">{tr("Card network")}</span>
+          <div className="segmented" role="group" aria-label={tr("Card network")}>
+            {([['', tr("Auto")], ['mastercard', 'Mastercard'], ['visa', 'Visa'], ['none', tr("None")]] as [CardNetwork | '', string][]).map(([k, label]) => (
+              <button key={k || 'auto'} type="button" aria-pressed={network === k} onClick={() => setNetwork(k)}>
                 {label}
               </button>
             ))}
@@ -1742,6 +1804,7 @@ function AccountEditor({
         </div>
         <button type="submit" hidden />
       </form>
+      )}
     </Dialog>
   );
 }
@@ -1780,17 +1843,9 @@ function AccountPage({
   return (
     <>
       <Dialog placement="center" title={account.name} subtitle={ACCOUNT_KIND_NAMES.find(([k]) => k === account.kind)?.[1]} onClose={onClose}>
-        <div className={`money-card kind-${account.kind}`} style={cardStyle(account)}>
-          <div className="mc-top">
-            <span className="mc-icon">
-              <AccountIcon kind={account.kind} size={18} />
-            </span>
-            <span className="mc-name">{account.name}</span>
-            <span className="mc-kind">{account.last4 ? `•••• ${account.last4}` : ACCOUNT_KIND_NAMES.find(([k]) => k === account.kind)?.[1]}</span>
-          </div>
-          <div className="mc-label">{tr("Available balance")}</div>
-          <div className={`mc-balance ${balance < 0 ? 'neg' : ''}`}>{money(balance)}</div>
-          <div className="mc-foot">
+        <div className="acct-wcard">
+          <WalletCard account={account} balance={balance} currency={currency} />
+          <div className="acct-wcard-foot">
             <span className="mc-in">+{money(sums.income)} {tr("in")}</span>
             <span className="mc-out">−{money(sums.expense)} {tr("out")}</span>
           </div>
@@ -1868,44 +1923,11 @@ function AccountPage({
 
 // ----------------------------------------------------------------- wallets --
 
-/** Colour of an account's card (background + readable text on it). */
-/** The card's look: the user's colour and style, or the automatic bank colour as a gradient. */
-function cardStyle(a: Pick<MoneyAccount, 'name' | 'kind' | 'color' | 'style'>): React.CSSProperties {
-  const c = accountColor(a);
-  const vars = { ['--card-bg' as string]: c.bg, ['--card-fg' as string]: c.fg };
-  switch (a.style) {
-    case 'solid':
-      return { ...vars, background: c.bg, color: c.fg };
-    case 'glass':
-      return {
-        ...vars,
-        ['--card-fg' as string]: 'var(--fg)',
-        background: `radial-gradient(180px 110px at 100% 0%, rgba(255,255,255,.16), transparent 70%), linear-gradient(135deg, ${c.bg}66, ${c.bg}1f)`,
-        WebkitBackdropFilter: 'blur(18px) saturate(140%)',
-        backdropFilter: 'blur(18px) saturate(140%)',
-        color: 'var(--fg)',
-        boxShadow: `inset 0 0 0 1px ${c.bg}99, var(--lg-edge)`
-      };
-    case 'black':
-      return {
-        ...vars,
-        ['--card-fg' as string]: '#ffffff',
-        background: 'radial-gradient(180px 110px at 100% 0%, rgba(255,255,255,.14), transparent 70%), linear-gradient(135deg, #2c2c2f, #0b0b0c)',
-        color: '#ffffff',
-        boxShadow: `inset 4px 0 0 ${c.bg}, inset 0 0 0 1px rgba(255,255,255,.12)`
-      };
-    default:
-      return vars;
-  }
+/** A theme's gradient, for the theme swatches. */
+function themeSwatch(id: WalletThemeId): React.CSSProperties {
+  const t = WALLET_THEMES.find((x) => x.id === id)!;
+  return { background: `linear-gradient(135deg, ${t.from}, ${t.to})` };
 }
-
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join('') || '?';
 
 const KIND_GROUP: Record<AccountKind, string> = { cash: 'Cash', ewallet: 'E-wallets', bank: 'Bank accounts', credit: 'Credit cards', other: 'Other' };
 
@@ -1917,6 +1939,7 @@ function WalletsSection({
   accounts,
   balances: bal,
   money,
+  currency,
   onOpen,
   onAdd,
   onDelete
@@ -1924,6 +1947,7 @@ function WalletsSection({
   accounts: MoneyAccount[];
   balances: Map<string, number>;
   money: (v: number, o?: { sign?: boolean; compact?: boolean }) => string;
+  currency: string;
   onOpen: (id: string) => void;
   onAdd: () => void;
   onDelete: (a: MoneyAccount) => void;
@@ -1995,34 +2019,25 @@ function WalletsSection({
               <div className="wallet-grid">
                 {group.map((a) => {
                   const b = bal.get(a.id) ?? 0;
+                  const items = [
+                    { key: 'open', label: tr("Open {0}", [a.name]), icon: <Wallet size={16} aria-hidden />, run: () => onOpen(a.id) },
+                    { key: 'remove', label: tr("Remove card"), icon: <Trash size={16} aria-hidden />, danger: true, run: () => onDelete(a) }
+                  ];
                   return (
-                    <HoldArea
-                      key={a.id}
-                      className="wallet-cell"
-                      title={a.name}
-                      onDelete={() => onDelete(a)}
-                      items={[
-                        { key: 'open', label: tr("Open {0}", [a.name]), icon: <Wallet size={16} aria-hidden />, run: () => onOpen(a.id) },
-                        { key: 'remove', label: tr("Remove card"), icon: <Trash size={16} aria-hidden />, danger: true, run: () => onDelete(a) }
-                      ]}
-                    >
-                    <button type="button" className="wallet-card" style={cardStyle(a)} onClick={() => onOpen(a.id)} aria-label={tr("{0}, balance {1}. Press and hold for more.", [a.name, money(b)])}>
-                      <span className="wc-top">
-                        <span className="wc-badge">{initials(a.name)}</span>
-                        <span className="wc-name">{a.name}</span>
-                      </span>
-                      <span className="wc-kind">
-                        {a.kind === 'credit' ? tr("Credit card · owed") : a.kind === 'cash' ? tr("On hand") : ACCOUNT_KIND_NAMES.find(([x]) => x === a.kind)?.[1]}
-                        {a.last4 && <span className="wc-num"> · •••• {a.last4}</span>}
-                      </span>
-                      <span className="wc-label">{a.kind === 'credit' ? tr("Balance owed") : tr("Balance")}</span>
-                      <span className="wc-amount">{a.kind === 'credit' ? money(Math.abs(b)) : money(b)}</span>
-                    </button>
+                    <HoldArea key={a.id} className="wallet-cell" title={a.name} onDelete={() => onDelete(a)} items={items}>
+                      <WalletCard
+                        account={a}
+                        balance={b}
+                        currency={currency}
+                        onOpen={() => onOpen(a.id)}
+                        label={tr("{0}, balance {1}. Press and hold for more.", [a.name, money(b)])}
+                        menu={{ title: a.name, items }}
+                      />
                     </HoldArea>
                   );
                 })}
                 {gi === groups.length - 1 && (
-                  <button type="button" className="wallet-card add" onClick={onAdd}>
+                  <button type="button" className="wcard-add" onClick={onAdd}>
                     <Plus size={18} aria-hidden />
                     <span>{tr("Add account")}</span>
                   </button>

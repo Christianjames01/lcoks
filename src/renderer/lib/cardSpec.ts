@@ -1,8 +1,9 @@
-import { cardTheme, type CardTheme } from '../../shared/cards';
+import { builtInTheme, cardTheme, isDefaultCardTheme, linkedLookFor, type CardTheme } from '../../shared/cards';
 import type { EntryView } from '../../shared/types';
 import { formatDate } from './format';
 import { parseAmountText } from '../../shared/giftcards';
-import { formatMoney } from '../../shared/money';
+import { brandColor, formatMoney, isCardNetwork, isWalletTheme, walletTheme, type CardNetwork as WalletNetwork } from '../../shared/money';
+import { accountLook, accountNetwork, detectProvider, presetLook, providerLook, type CardLook } from '../../shared/walletProviders';
 
 import { tr } from '../../shared/i18n';
 /** Categories that get a 3D card on their detail screen and a coloured badge icon. */
@@ -26,6 +27,34 @@ export function brandOf(e: Pick<EntryView, 'categoryId' | 'fields'>): string | u
     default:
       return f.bankName;
   }
+}
+
+/** Vault items drawn in the Wallet card design (same themes as the Expenses cards). */
+export const WALLET_LOOK_CATEGORIES = new Set(['banking', 'cards', 'wallets']);
+
+/**
+ * Wallet-card look for a vault item: the look of the Expenses account with the same
+ * name; else the bank / e-wallet from the catalog; else the bank's colour or one picked
+ * from the item id (stable).
+ */
+export function entryWalletLook(e: Pick<EntryView, 'id' | 'categoryId' | 'fields' | 'title'>): { look: CardLook; network?: WalletNetwork } {
+  const brand = brandOf(e);
+  const link = linkedLookFor(brand, e.title);
+  const name = `${brand ?? ''} ${e.title}`.trim();
+  const net = (n: WalletNetwork) => (n === 'none' ? undefined : n);
+  if (link && (isWalletTheme(link.theme) || link.providerId)) {
+    const acc = { id: e.id, name, kind: 'bank' as const, theme: isWalletTheme(link.theme) ? link.theme : undefined, providerId: link.providerId, network: isCardNetwork(link.network) ? link.network : undefined };
+    return { look: accountLook(acc), network: net(accountNetwork(acc)) };
+  }
+  const p = detectProvider(name);
+  if (p) return { look: providerLook(p), network: net(isCardNetwork(link?.network) ? link.network : p.defaultNetwork) };
+  const base = builtInTheme(brand, e.title);
+  // Brand colour from the vault's own list, when the Expenses list doesn't know the name.
+  const hex = !brandColor(name) && !isDefaultCardTheme(base) ? /#[0-9a-f]{6}/i.exec(base.background)?.[0] : undefined;
+  return {
+    look: presetLook(walletTheme({ id: e.id, name, kind: 'bank', color: link?.color ?? hex })),
+    network: isCardNetwork(link?.network) ? net(link.network) : undefined
+  };
 }
 
 export interface CardSpec {

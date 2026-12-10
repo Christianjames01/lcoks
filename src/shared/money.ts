@@ -48,6 +48,81 @@ export interface MoneyAccount {
   style?: CardStyle;
   /** Last 4 digits shown on the card as •••• 1234 (optional). */
   last4?: string;
+  /** Card theme (preset gradient); none = picked automatically, see walletTheme(). */
+  theme?: WalletTheme;
+  /** Network mark on the card; none = picked from the account type, see walletNetwork(). */
+  network?: CardNetwork;
+  /** Bank / e-wallet from the catalog (shared/walletProviders.ts); none = custom wallet. */
+  providerId?: string;
+  /** Photo of the real card (small JPEG data URL), shown instead of the drawn design. */
+  picture?: string;
+}
+
+/** Largest card photo kept (characters of its data URL, about 150 KB). */
+export const MAX_CARD_PICTURE = 200_000;
+export const isCardPicture = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= MAX_CARD_PICTURE && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v);
+
+/** Preset card looks for wallets. Textures (waves, sparkle, streaks…) live in the stylesheet. */
+export type WalletTheme = 'blue' | 'red' | 'magenta' | 'orange' | 'black' | 'green' | 'purple';
+export const WALLET_THEMES: readonly { id: WalletTheme; label: string; from: string; to: string }[] = [
+  { id: 'blue', label: 'Blue', from: '#3a63f0', to: '#0a2a9c' },
+  { id: 'red', label: 'Red', from: '#d0142f', to: '#5e0915' },
+  { id: 'magenta', label: 'Magenta', from: '#e0307a', to: '#8a1050' },
+  { id: 'orange', label: 'Orange', from: '#ff9a2e', to: '#ef5a12' },
+  { id: 'black', label: 'Black', from: '#2b2b2f', to: '#08080a' },
+  { id: 'green', label: 'Green', from: '#13a874', to: '#0a6670' },
+  { id: 'purple', label: 'Purple', from: '#8048ea', to: '#2c2190' }
+];
+export const isWalletTheme = (v: unknown): v is WalletTheme => WALLET_THEMES.some((t) => t.id === v);
+
+export type CardNetwork = 'mastercard' | 'visa' | 'none';
+export const CARD_NETWORKS: readonly CardNetwork[] = ['mastercard', 'visa', 'none'];
+export const isCardNetwork = (v: unknown): v is CardNetwork => CARD_NETWORKS.includes(v as CardNetwork);
+
+/** Hue (0–360) of a colour, or grey when it is too dark / unsaturated to have one. */
+function hueOf(hex: string): { hue: number; grey: boolean } {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (d < 0.12 || max < 0.18) return { hue: 0, grey: true };
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { hue: (h * 60 + 360) % 360, grey: false };
+}
+
+/** The preset closest to a colour, by hue. */
+function themeNear(hex: string): WalletTheme {
+  const { hue, grey } = hueOf(hex);
+  if (grey) return 'black';
+  const centres: [WalletTheme, number][] = [['red', 355], ['orange', 25], ['green', 160], ['blue', 222], ['purple', 262], ['magenta', 325]];
+  let best: WalletTheme = 'blue';
+  let gap = 999;
+  for (const [id, c] of centres) {
+    const d = Math.min(Math.abs(hue - c), 360 - Math.abs(hue - c));
+    if (d < gap) [best, gap] = [id, d];
+  }
+  return best;
+}
+
+/**
+ * The card theme to draw: the one chosen; else the preset nearest the colour the user
+ * picked before themes existed, or the bank's familiar colour; else one picked from the
+ * account id, so the same wallet always gets the same theme.
+ */
+export function walletTheme(a: Pick<MoneyAccount, 'id' | 'name' | 'kind'> & { theme?: WalletTheme; color?: string }): WalletTheme {
+  if (isWalletTheme(a.theme)) return a.theme;
+  const hex = isHexColor(a.color) ? a.color : (brandColor(a.name)?.[0] ?? (a.kind === 'cash' ? '#2e7d32' : undefined));
+  if (hex) return themeNear(hex);
+  let h = 2166136261;
+  for (const ch of a.id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return WALLET_THEMES[h % WALLET_THEMES.length]!.id;
+}
+
+/** The network mark to draw: the one chosen, else by account type. */
+export function walletNetwork(a: Pick<MoneyAccount, 'kind'> & { network?: CardNetwork }): CardNetwork {
+  if (isCardNetwork(a.network)) return a.network;
+  return a.kind === 'credit' ? 'visa' : a.kind === 'cash' || a.kind === 'other' ? 'none' : 'mastercard';
 }
 
 export type CardStyle = 'gradient' | 'solid' | 'glass' | 'black';
@@ -79,32 +154,43 @@ export type AccountKind = 'cash' | 'ewallet' | 'bank' | 'credit' | 'other';
 /** Display order of account groups (wallets page, pickers). */
 export const ACCOUNT_KIND_ORDER: readonly AccountKind[] = ['cash', 'ewallet', 'bank', 'credit', 'other'];
 
+/** Familiar colours for common PH banks / e-wallets: [background, text?]. */
+const KNOWN_BRANDS: [RegExp, string, string?][] = [
+  [/gcash/, '#0a5bd6'],
+  [/maya|paymaya/, '#0f9d58'],
+  [/bdo/, '#0b3a8c'],
+  [/bpi/, '#c8102e'],
+  [/metrobank|metro bank/, '#1c3f94'],
+  [/landbank|land bank/, '#00843d'],
+  [/union ?bank/, '#f47920'],
+  [/security ?bank/, '#0097d7'],
+  [/rcbc/, '#0b63b5'],
+  [/china ?bank/, '#b5121b'],
+  [/pnb/, '#1f3c88'],
+  [/seabank|sea bank/, '#ff6a13'],
+  [/mari ?bank/, '#f97316'],
+  [/tonik/, '#7b3fe4'],
+  [/gotyme/, '#5b3cc4'],
+  [/cimb/, '#9e1b32'],
+  [/shopee/, '#ee4d2d'],
+  [/grab ?pay/, '#00a84f'],
+  [/coins/, '#1a73e8'],
+  [/wise/, '#9fe870', '#0e2a0e'],
+  [/paypal/, '#003087']
+];
+
+export function brandColor(name: string): [string, string?] | undefined {
+  const n = name.toLowerCase();
+  for (const [re, bg, fg] of KNOWN_BRANDS) if (re.test(n)) return [bg, fg];
+  return undefined;
+}
+
 /** Card colour for an account: familiar colours for common PH banks / e-wallets, else one picked from the name. */
 export function accountColor(a: Pick<MoneyAccount, 'name' | 'kind'> & { color?: string }): { bg: string; fg: string } {
   if (isHexColor(a.color)) return { bg: a.color, fg: readableOn(a.color) };
   const n = a.name.toLowerCase();
-  const known: [RegExp, string, string?][] = [
-    [/gcash/, '#0a5bd6'],
-    [/maya|paymaya/, '#0f9d58'],
-    [/bdo/, '#0b3a8c'],
-    [/bpi/, '#c8102e'],
-    [/metrobank|metro bank/, '#1c3f94'],
-    [/landbank|land bank/, '#00843d'],
-    [/union ?bank/, '#f47920'],
-    [/security ?bank/, '#0097d7'],
-    [/rcbc/, '#0b63b5'],
-    [/china ?bank/, '#b5121b'],
-    [/pnb/, '#1f3c88'],
-    [/seabank|sea bank/, '#ff6a13'],
-    [/gotyme/, '#5b3cc4'],
-    [/cimb/, '#9e1b32'],
-    [/shopee/, '#ee4d2d'],
-    [/grab ?pay/, '#00a84f'],
-    [/coins/, '#1a73e8'],
-    [/wise/, '#9fe870', '#0e2a0e'],
-    [/paypal/, '#003087']
-  ];
-  for (const [re, bg, fg] of known) if (re.test(n)) return { bg, fg: fg ?? '#ffffff' };
+  const brand = brandColor(a.name);
+  if (brand) return { bg: brand[0], fg: brand[1] ?? '#ffffff' };
   if (a.kind === 'cash') return { bg: '#2e7d32', fg: '#ffffff' };
   const palette = ['#e53935', '#8e24aa', '#3949ab', '#00897b', '#f4511e', '#6d4c41', '#d81b60', '#5e35b1', '#039be5', '#43a047'];
   let h = 0;

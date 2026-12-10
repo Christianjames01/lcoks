@@ -2,7 +2,8 @@ import { Copy, Eye, EyeOff, Image as ImageIcon, Nfc, RotateCw } from 'lucide-rea
 import { useEffect, useRef, useState } from 'react';
 import type { EntryView } from '../../shared/types';
 import { api, errorMessage, unwrap } from '../lib/api';
-import type { CardSpec } from '../lib/cardSpec';
+import { entryWalletLook, WALLET_LOOK_CATEGORIES, type CardSpec } from '../lib/cardSpec';
+import { CardDeco, CardLogo, Chip, lookStyle, NetworkMark } from './WalletCard';
 import { useTimeout } from '../lib/hooks';
 import { useToast } from './Toast';
 
@@ -162,7 +163,13 @@ export function BankCard({ entry, spec, revealSeconds }: { entry: EntryView; spe
   };
 
   const maskedNumber = spec.mainText ?? (last4 ? (isCard ? `•••• •••• •••• ${last4}` : `•••• •••• ${last4}`) : meta?.set ? '•••• •••• ••••' : 'No number saved');
-  const faceStyle = { background: theme.background, color: theme.color };
+  // Banking, Cards and E-wallets use the Wallet card design (same themes as Expenses).
+  const wallet = WALLET_LOOK_CATEGORIES.has(entry.categoryId) && spec.kind !== 'id' ? entryWalletLook(entry) : null;
+  const faceStyle: React.CSSProperties = wallet
+    ? lookStyle(wallet.look)
+    : { background: theme.background, color: theme.color };
+  const network = meta?.network ?? (wallet?.network && wallet.network !== 'none' ? wallet.network : undefined);
+  const letter = (theme.label.trim()[0] ?? '?').toUpperCase();
   const label = `${theme.label} ${spec.topRight} ${meta?.network ? NETWORK_LABEL[meta.network] : ''} card${last4 ? ` ending ${last4}` : ''}`;
 
   return (
@@ -182,7 +189,7 @@ export function BankCard({ entry, spec, revealSeconds }: { entry: EntryView; spe
       >
         <div className="card-shadow" aria-hidden />
         <div className="card-float">
-          <div className="bank-card">
+          <div className={`bank-card ${wallet ? 'wlook' : ''}`}>
             <div className={`card-flip ${flipped ? 'flipped' : ''}`}>
             {Array.from({ length: EDGE_LAYERS }, (_, i) => (
               <div
@@ -190,7 +197,7 @@ export function BankCard({ entry, spec, revealSeconds }: { entry: EntryView; spe
                 className="card-edge"
                 aria-hidden
                 style={{
-                  background: spec.kind === 'id' ? '#cfc8b6' : theme.background,
+                  background: spec.kind === 'id' ? '#cfc8b6' : faceStyle.background,
                   transform: `translateZ(${((i - (EDGE_LAYERS - 1) / 2) * 0.95).toFixed(2)}px)`
                 }}
               />
@@ -240,6 +247,39 @@ export function BankCard({ entry, spec, revealSeconds }: { entry: EntryView; spe
                   <span className="id-copy">{tr("Vault copy · not valid as ID")}</span>
                 </div>
               </div>
+            ) : wallet ? (
+            <div className="face front wface" style={faceStyle} data-ink={wallet.look.text === '#ffffff' ? undefined : 'dark'}>
+              <CardDeco look={wallet.look} letter={letter} />
+              <div className="glare" aria-hidden />
+              {photos?.front && <img className="face-photo" src={photos.front} alt="" />}
+              <div className="card-top">
+                <span className="wface-brand">
+                  <CardLogo look={wallet.look} letter={letter} />
+                  <span className="wface-name">{theme.label}</span>
+                </span>
+                {spec.topRight && <span className="card-type">{spec.topRight}</span>}
+              </div>
+              <div className="card-mid">
+                <Chip />
+                <Nfc size={22} strokeWidth={1.6} aria-hidden style={{ opacity: 0.85 }} />
+              </div>
+              {spec.mainCaption && <span className="card-caption card-main-caption">{spec.mainCaption}</span>}
+              <div className="card-number">{number !== null ? groups(number) : maskedNumber}</div>
+              <div className="card-bottom">
+                <div className="card-holder">
+                  <span className="card-caption">{spec.holderCaption}</span>
+                  <span>{holder || '—'}</span>
+                </div>
+                {spec.extra && (
+                  <div className="card-expiry">
+                    <span className="card-caption">{spec.extraCaption}</span>
+                    <span>{spec.extra}</span>
+                  </div>
+                )}
+                {spec.badge && <span className="card-badge">{spec.badge}</span>}
+                {network && <NetworkMark network={network} />}
+              </div>
+            </div>
             ) : (
             <div className="face front" style={faceStyle}>
               <div className="glare" aria-hidden />

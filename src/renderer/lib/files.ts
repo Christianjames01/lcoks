@@ -145,6 +145,39 @@ async function thumbnail(dataUrl: string): Promise<string | undefined> {
   return undefined;
 }
 
+/**
+ * A photo of a real card for a Wallet card: cropped to the card shape (centre),
+ * resized and saved as a small JPEG data URL (fits MAX_CARD_PICTURE).
+ */
+export async function cardPicture(file: File, maxChars = 190_000): Promise<string> {
+  if (!/^image\//.test(mimeOf(file))) throw new FileError(tr("Choose a photo (JPG or PNG)."));
+  const img = await loadImage(await readDataUrl(file));
+  const ratio = 1.6;
+  // Centre crop to the card's shape.
+  let sw = img.width;
+  let sh = Math.round(sw / ratio);
+  if (sh > img.height) {
+    sh = img.height;
+    sw = Math.round(sh * ratio);
+  }
+  const sx = Math.round((img.width - sw) / 2);
+  const sy = Math.round((img.height - sh) / 2);
+  for (const width of [800, 640, 480]) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.min(width, sw);
+    canvas.height = Math.round(canvas.width / ratio);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) break;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    for (const q of [0.85, 0.72, 0.6]) {
+      const out = canvas.toDataURL('image/jpeg', q);
+      if (out.length <= maxChars) return out;
+    }
+  }
+  throw new FileError(tr("This photo could not be made small enough. Try another one."));
+}
+
 /** Read a picked file at original quality, plus a preview for images. */
 export async function toAttachmentInput(file: File, extra: Partial<AttachmentInput> = {}): Promise<AttachmentInput> {
   if (file.size === 0) throw new FileError(`"${file.name}" is empty.`);

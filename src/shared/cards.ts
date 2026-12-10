@@ -74,6 +74,7 @@ const THEMES: [RegExp, Omit<CardTheme, 'label' | 'short'>, string][] = [
   [/\bgcash\b/i, { background: 'linear-gradient(135deg, #0a7cff 0%, #0049a8 100%)', color: '#fff' }, 'GCash'],
   [/\bmaya\b|paymaya/i, { background: 'linear-gradient(135deg, #111 0%, #000 60%, #0a3d2a 100%)', color: '#3fe08a' }, 'maya'],
   [/sea ?bank/i, { background: 'linear-gradient(135deg, #ff6a2b 0%, #c23d07 100%)', color: '#fff' }, 'SeaBank'],
+  [/mari ?bank/i, { background: 'linear-gradient(135deg, #ff8a1f 0%, #e8590c 100%)', color: '#fff' }, 'MariBank'],
   [/go ?tyme/i, { background: 'linear-gradient(135deg, #2e2a6b 0%, #14123a 100%)', color: '#6fe3d0' }, 'GoTyme'],
   [/\bcimb\b/i, { background: 'linear-gradient(135deg, #d6001c 0%, #6e000e 100%)', color: '#fff' }, 'CIMB'],
   [/ps ?bank/i, { background: 'linear-gradient(135deg, #0e4c92 0%, #062a55 100%)', color: '#fff' }, 'PSBank'],
@@ -135,6 +136,12 @@ export interface LinkedLook {
   name: string;
   color?: string;
   style?: 'gradient' | 'solid' | 'glass' | 'black';
+  /** The Wallet card theme (see MoneyAccount.theme / walletTheme()). */
+  theme?: string;
+  /** The Wallet card network mark ('mastercard' | 'visa' | 'none'). */
+  network?: string;
+  /** The Wallet's bank / e-wallet from the catalog. */
+  providerId?: string;
 }
 
 let linked: { key: string; look: LinkedLook }[] = [];
@@ -146,7 +153,7 @@ const keyOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
  */
 export function setLinkedLooks(looks: LinkedLook[]): void {
   linked = looks
-    .filter((l) => l.color || (l.style && l.style !== 'gradient'))
+    .filter((l) => l.color || (l.style && l.style !== 'gradient') || l.theme || l.network || l.providerId)
     .map((look) => ({ key: keyOf(look.name), look }))
     .filter((l) => l.key.length >= 2)
     // Longest names first: "BDO Mastercard" beats "BDO" for a Mastercard item.
@@ -194,13 +201,20 @@ export function lookBackground(color: string, style: LinkedLook['style']): { bac
 export function cardTheme(bankName: string | undefined, title: string): CardTheme {
   const base = builtInTheme(bankName, title);
   const look = linkedLookFor(bankName, title);
-  if (!look) return base;
+  // A Wallet theme alone does not change the old colour look (badges, ID cards).
+  if (!look || (!look.color && (!look.style || look.style === 'gradient'))) return base;
   // Style only (colour still automatic): restyle the brand's own colour when it is a plain hex.
   const color = look.color ?? /#[0-9a-f]{6}/i.exec(base.background)?.[0] ?? '#3a3a3a';
   return { ...base, ...lookBackground(color, look.style) };
 }
 
-function builtInTheme(bankName: string | undefined, title: string): CardTheme {
+/** True when no brand colour is known for the name (the plain grey default). */
+export function isDefaultCardTheme(t: Pick<CardTheme, 'background'>): boolean {
+  return t.background === DEFAULT_THEME.background;
+}
+
+/** The brand theme, ignoring any linked Expenses look. */
+export function builtInTheme(bankName: string | undefined, title: string): CardTheme {
   const hay = `${bankName ?? ''} ${title}`;
   for (const [re, theme, label] of THEMES) if (re.test(hay)) return { ...theme, label, short: SHORT[label] ?? label.slice(0, 4) };
   const label = (bankName || title).trim().slice(0, 24) || 'Card';
@@ -223,6 +237,7 @@ const SHORT: Record<string, string> = {
   GCash: 'G',
   maya: 'maya',
   SeaBank: 'Sea',
+  MariBank: 'M',
   GoTyme: 'GT',
   PSBank: 'PS',
   Tonik: 'T',

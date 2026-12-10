@@ -1371,6 +1371,14 @@ export class VaultCore {
         else delete existing.style;
         if (a.last4) existing.last4 = a.last4;
         else delete existing.last4;
+        if (a.theme) existing.theme = a.theme;
+        else delete existing.theme;
+        if (a.network) existing.network = a.network;
+        else delete existing.network;
+        if (a.picture) existing.picture = a.picture;
+        else delete existing.picture;
+        if (a.providerId) existing.providerId = a.providerId;
+        else delete existing.providerId;
         return { ...existing };
       }
       if (d.accounts.length >= MAX_ACCOUNTS) throw new AppError('LIMIT', `At most ${MAX_ACCOUNTS} accounts.`);
@@ -1381,7 +1389,11 @@ export class VaultCore {
         opening: a.opening,
         ...(a.color ? { color: a.color } : {}),
         ...(a.style ? { style: a.style } : {}),
-        ...(a.last4 ? { last4: a.last4 } : {})
+        ...(a.last4 ? { last4: a.last4 } : {}),
+        ...(a.theme ? { theme: a.theme } : {}),
+        ...(a.network ? { network: a.network } : {}),
+        ...(a.picture ? { picture: a.picture } : {}),
+        ...(a.providerId ? { providerId: a.providerId } : {})
       };
       d.accounts.push(rec);
       return { ...rec };
