@@ -176,13 +176,14 @@ type LookInput = Pick<MoneyAccount, 'id' | 'name' | 'kind'> & Partial<Pick<Money
  */
 export function accountLook(a: LookInput): CardLook {
   const p = providerById(a.providerId);
-  if (isWalletTheme(a.theme)) {
-    // Override the colours, but keep the provider's logo.
-    const look = presetLook(a.theme);
-    return p ? { ...look, logo: p.logo, letter: p.shortName.trim()[0]?.toUpperCase() } : look;
-  }
+  const withLogo = (look: CardLook, q: WalletProvider | undefined): CardLook =>
+    q ? { ...look, logo: q.logo, letter: q.shortName.trim()[0]?.toUpperCase() } : look;
+  // Older wallets were never linked to a provider: find it from the name ("GCash", "BDO Savings")
+  // so they get the real logo too, keeping the colours they already had.
+  const named = !a.providerId ? detectProvider(a.name) : undefined;
+  if (isWalletTheme(a.theme)) return withLogo(presetLook(a.theme), p ?? named);
   if (p) return providerLook(p);
-  return presetLook(walletTheme(a));
+  return withLogo(presetLook(walletTheme(a)), named);
 }
 
 /** The network mark: the one chosen; else the provider's usual one; else by account type. */
