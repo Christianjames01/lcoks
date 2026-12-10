@@ -6,8 +6,6 @@ import {
   Layers,
   LayoutGrid,
   List,
-  PieChart,
-  Target,
   Camera,
   ImagePlus,
   BookOpen,
@@ -167,28 +165,8 @@ interface Props {
 
 type Editing = { tx?: Transaction; date: string; kind: TxKind; accountId?: string } | null;
 
-/** The sections inside Expenses (not the app's bottom bar). */
-type ExpensesTab = 'overview' | 'records' | 'wallets' | 'plans';
-const TAB_KEY = 'vaultlocks.expenses.tab';
 const HIDE_KEY = 'vaultlocks.expenses.hideAmounts';
 const WALLET_VIEW_KEY = 'vaultlocks.expenses.walletView';
-const EXPENSES_TABS: readonly ExpensesTab[] = ['overview', 'records', 'wallets', 'plans'];
-
-function readTab(): ExpensesTab {
-  try {
-    const v = localStorage.getItem(TAB_KEY);
-    return EXPENSES_TABS.includes(v as ExpensesTab) ? (v as ExpensesTab) : 'overview';
-  } catch {
-    return 'overview';
-  }
-}
-function writeTab(t: ExpensesTab) {
-  try {
-    localStorage.setItem(TAB_KEY, t);
-  } catch {
-    /* private mode: not remembered */
-  }
-}
 function readFlag(key: string): boolean {
   try {
     return localStorage.getItem(key) === '1';
@@ -224,11 +202,6 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
     });
   };
   const money = (v: number, o?: { compact?: boolean; sign?: boolean }) => (hide ? hiddenAmount(currency) : fmt(v, o));
-  const [tab, setTab] = useState<ExpensesTab>(readTab);
-  const pickTab = (t: ExpensesTab) => {
-    setTab(t);
-    writeTab(t);
-  };
   const [adding, setAdding] = useState(false);
 
   // "+" in the bottom bar / title bar.
@@ -389,12 +362,6 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
     () => [...snap.transactions].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 5),
     [snap.transactions]
   );
-  const tabs: [ExpensesTab, string, LucideIcon][] = [
-    ['overview', tr("Overview"), PieChart],
-    ['records', tr("Records"), CalendarDays],
-    ['wallets', tr("Wallets"), Wallet],
-    ['plans', tr("Plans"), Target]
-  ];
 
   return (
     <div className="page money">
@@ -436,18 +403,7 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
           </button>
         </header>
 
-        <nav className="xp-tabs" role="tablist" aria-label={tr("Expenses sections")}>
-          {tabs.map(([id, label, Icon]) => (
-            <button key={id} type="button" role="tab" id={`xp-tab-${id}`} aria-controls={`xp-panel-${id}`} aria-selected={tab === id} className="xp-tab" onClick={() => pickTab(id)}>
-              <Icon size={16} aria-hidden />
-              <span>{label}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="xp-panel" role="tabpanel" id={`xp-panel-${tab}`} aria-labelledby={`xp-tab-${tab}`} key={tab}>
-          {tab === 'overview' && (
-            <>
+        <div className="xp-panel">
               <section className={`xp-hero ${hide ? 'is-hidden' : ''}`} aria-label={tr("Summary for {0}", [monthLabel(month)])}>
                 <div className="xp-hero-top">
                   <span className="xp-hero-label">{snap.accounts.length ? tr("Total balance") : tr("Balance this month")}</span>
@@ -478,72 +434,10 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
               {budgetButton}
 
               <div className="section-title">
-                <span className="label">{tr("Spending by category")}</span>
-                <span className="dim small">{monthLabel(month)}</span>
+                <span className="label">{tr("Money tools")}</span>
               </div>
-              {breakdown.length === 0 ? (
-                <EmptyState card art="category" title={tr("No expenses this month")} text={tr("Tap + to add an expense, or open Records and pick a day.")} />
-              ) : (
-                <ul className="card breakdown">
-                  {breakdown.map(([cat, amount]) => {
-                    const catBudget = budgetFor(cat, snap.settings);
-                    const pct = catBudget > 0 ? Math.min(100, (amount / catBudget) * 100) : (amount / Math.max(1, sums.expense)) * 100;
-                    return (
-                      <li key={cat}>
-                        <HoldArea className="bd-hold" title={moneyCategory(cat).name} items={breakdownActions.itemsFor(moneyCategory(cat))}>
-                          <button type="button" className="bd-row bd-btn" onClick={() => setCategoryView(cat)} aria-label={tr("{0}: {1}. Show details", [moneyCategory(cat).name, money(amount)])}>
-                            <span className="bd-icon">
-                              <MoneyIconFor category={cat} />
-                            </span>
-                            <span className="bd-main">
-                              <span className="bd-top">
-                                <span className="bd-name">{moneyCategory(cat).name}</span>
-                                <span className="bd-amount">
-                                  {money(amount)}
-                                  {catBudget > 0 && <span className="dim"> / {money(catBudget)}</span>}
-                                </span>
-                              </span>
-                              <span className={`bd-bar ${catBudget > 0 ? 'budget' : ''} ${catBudget > 0 && amount > catBudget ? 'over' : ''}`} aria-hidden>
-                                <span style={{ width: `${pct}%` }} />
-                              </span>
-                            </span>
-                            <span className="bd-pct">{Math.round((amount / Math.max(1, sums.expense)) * 100)}%</span>
-                            <ChevronRight size={16} className="bd-chev" aria-hidden />
-                          </button>
-                        </HoldArea>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+              <PlansBar snap={snap} onOpen={setPlan} />
 
-              <div className="section-title">
-                <span className="label">{tr("Recent")}</span>
-                <button type="button" className="linkish" onClick={() => pickTab('records')}>
-                  {tr("See all")}
-                </button>
-              </div>
-              {recent.length === 0 ? (
-                <div className="day-empty card">
-                  <CalendarDays size={20} aria-hidden />
-                  <span>{tr("No records yet.")}</span>
-                </div>
-              ) : (
-                <ul className="card tx-list xp-recent">
-                  {recent.map((t) => (
-                    <li key={t.id}>
-                      <TxRow tx={t} money={money} account={snap.accounts.find((a) => a.id === t.accountId)?.name} onOpen={() => setEditing({ tx: t, date: t.date, kind: t.kind })} onDelete={delTx.ask} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <CoffeeCorner snap={snap} month={month} money={(v) => money(v)} onBudget={() => setSetup(true)} onChanged={onChanged} />
-            </>
-          )}
-
-          {tab === 'records' && (
-            <>
               <div className="money-grid">
                 <section className="card cal" aria-label={tr("Calendar, {0}", [monthLabel(month)])}>
                   <HeatFilterBar txs={snap.transactions} month={month} accounts={snap.accounts} filter={heatFilter} onChange={setHeatFilter} />
@@ -627,10 +521,70 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
                   }}
                 />
               )}
-            </>
-          )}
 
-          {tab === 'wallets' && (
+              <div className="section-title">
+                <span className="label">{tr("Spending by category")}</span>
+                <span className="dim small">{monthLabel(month)}</span>
+              </div>
+              {breakdown.length === 0 ? (
+                <EmptyState card art="category" title={tr("No expenses this month")} text={tr("Tap + to add an expense, or open Records and pick a day.")} />
+              ) : (
+                <ul className="card breakdown">
+                  {breakdown.map(([cat, amount]) => {
+                    const catBudget = budgetFor(cat, snap.settings);
+                    const pct = catBudget > 0 ? Math.min(100, (amount / catBudget) * 100) : (amount / Math.max(1, sums.expense)) * 100;
+                    return (
+                      <li key={cat}>
+                        <HoldArea className="bd-hold" title={moneyCategory(cat).name} items={breakdownActions.itemsFor(moneyCategory(cat))}>
+                          <button type="button" className="bd-row bd-btn" onClick={() => setCategoryView(cat)} aria-label={tr("{0}: {1}. Show details", [moneyCategory(cat).name, money(amount)])}>
+                            <span className="bd-icon">
+                              <MoneyIconFor category={cat} />
+                            </span>
+                            <span className="bd-main">
+                              <span className="bd-top">
+                                <span className="bd-name">{moneyCategory(cat).name}</span>
+                                <span className="bd-amount">
+                                  {money(amount)}
+                                  {catBudget > 0 && <span className="dim"> / {money(catBudget)}</span>}
+                                </span>
+                              </span>
+                              <span className={`bd-bar ${catBudget > 0 ? 'budget' : ''} ${catBudget > 0 && amount > catBudget ? 'over' : ''}`} aria-hidden>
+                                <span style={{ width: `${pct}%` }} />
+                              </span>
+                            </span>
+                            <span className="bd-pct">{Math.round((amount / Math.max(1, sums.expense)) * 100)}%</span>
+                            <ChevronRight size={16} className="bd-chev" aria-hidden />
+                          </button>
+                        </HoldArea>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              <div className="section-title">
+                <span className="label">{tr("Recent")}</span>
+                <button type="button" className="linkish" onClick={() => document.querySelector('.money .cal')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                  {tr("See all")}
+                </button>
+              </div>
+              {recent.length === 0 ? (
+                <div className="day-empty card">
+                  <CalendarDays size={20} aria-hidden />
+                  <span>{tr("No records yet.")}</span>
+                </div>
+              ) : (
+                <ul className="card tx-list xp-recent">
+                  {recent.map((t) => (
+                    <li key={t.id}>
+                      <TxRow tx={t} money={money} account={snap.accounts.find((a) => a.id === t.accountId)?.name} onOpen={() => setEditing({ tx: t, date: t.date, kind: t.kind })} onDelete={delTx.ask} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <CoffeeCorner snap={snap} month={month} money={(v) => money(v)} onBudget={() => setSetup(true)} onChanged={onChanged} />
+
             <WalletsSection
               accounts={snap.accounts}
               balances={accountBalances}
@@ -641,17 +595,6 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
               onAdd={() => setManaging(true)}
               onDelete={delAccount.ask}
             />
-          )}
-
-          {tab === 'plans' && (
-            <div className="xp-plans">
-              {budgetButton}
-              <div className="section-title">
-                <span className="label">{tr("Money tools")}</span>
-              </div>
-              <PlansBar snap={snap} onOpen={setPlan} />
-            </div>
-          )}
         </div>
       </div>
 

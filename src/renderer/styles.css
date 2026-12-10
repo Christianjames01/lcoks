@@ -10282,49 +10282,6 @@ button.mp-card {
 .page.money .money-head {
   margin-top: 4px;
 }
-.xp-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  margin: 4px 0 16px;
-  padding: 4px;
-  border-radius: 14px;
-  border: 1px solid var(--border);
-  background: var(--bar, var(--surface));
-  -webkit-backdrop-filter: var(--blur);
-  backdrop-filter: var(--blur);
-}
-.xp-tab {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 38px;
-  padding: 6px 4px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
-}
-.xp-tab:hover {
-  color: var(--fg);
-}
-.xp-tab[aria-selected='true'] {
-  background: var(--accent);
-  color: var(--accent-fg, #fff);
-}
-@media (max-width: 380px) {
-  .xp-tab {
-    flex-direction: column;
-    gap: 2px;
-    font-size: 11px;
-  }
-}
 .xp-panel {
   display: flex;
   flex-direction: column;
@@ -10642,7 +10599,4 @@ button.mp-card {
 .tx-line > .hold-content {
   flex: 1;
   min-width: 0;
-}
-.xp-tabs {
-  background: var(--surface-solid, var(--bar));
 }
