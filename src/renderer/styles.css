@@ -10600,3 +10600,28 @@ button.mp-card {
   flex: 1;
   min-width: 0;
 }
+
+/* stack: the picked card slides out of the pile so its balance shows */
+.wallet-grid.as-stack .wallet-cell + .wallet-cell,
+.wallet-grid.as-stack .wallet-cell + .wcard-add {
+  transition: margin-top 0.28s var(--ease, ease);
+}
+.wallet-grid.as-stack .wallet-cell.peek + .wallet-cell {
+  margin-top: 14px;
+}
+.wallet-grid.as-stack .wallet-cell.peek {
+  z-index: 1;
+}
+.stack-slide {
+  touch-action: pan-y;
+  transition: transform 0.25s var(--ease, ease);
+}
+.stack-slide.sliding {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wallet-grid.as-stack .wallet-cell + .wallet-cell,
+  .stack-slide {
+    transition: none;
+  }
+}

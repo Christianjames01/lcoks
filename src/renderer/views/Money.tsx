@@ -49,7 +49,7 @@ import {
   Zap,
   type LucideIcon
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   CURRENCIES,
   MAX_AMOUNT,
@@ -2056,6 +2056,50 @@ function themeSwatch(id: WalletThemeId): React.CSSProperties {
 
 type WalletView = 'grid' | 'list' | 'stack';
 
+/** A card in the pile that can be slid sideways (finger or mouse) to pull it out. */
+function StackSlide({ onSlide, children }: { onSlide: () => void; children: ReactNode }) {
+  const [dx, setDx] = useState(0);
+  const g = useRef<{ x: number; y: number; on: boolean; moved: boolean }>({ x: 0, y: 0, on: false, moved: false });
+  const end = () => {
+    if (g.current.on && Math.abs(dx) > 36) onSlide();
+    g.current.on = false;
+    setDx(0);
+  };
+  return (
+    <div
+      className={`stack-slide ${dx ? 'sliding' : ''}`}
+      style={dx ? { transform: `translateX(${dx}px) rotate(${dx / 40}deg)` } : undefined}
+      onPointerDown={(e) => {
+        g.current = { x: e.clientX, y: e.clientY, on: true, moved: false };
+      }}
+      onPointerMove={(e) => {
+        if (!g.current.on) return;
+        const mx = e.clientX - g.current.x;
+        const my = e.clientY - g.current.y;
+        if (!g.current.moved && Math.abs(my) > Math.abs(mx) && Math.abs(my) > 8) {
+          g.current.on = false; // vertical: let the page scroll
+          return;
+        }
+        if (Math.abs(mx) > 8) g.current.moved = true;
+        if (g.current.moved) setDx(Math.max(-90, Math.min(90, mx)));
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onPointerLeave={() => g.current.on && end()}
+      onClickCapture={(e) => {
+        // A slide is not a tap.
+        if (g.current.moved) {
+          e.stopPropagation();
+          e.preventDefault();
+          g.current.moved = false;
+        }
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 const KIND_GROUP: Record<AccountKind, string> = { cash: 'Cash', ewallet: 'E-wallets', bank: 'Bank accounts', credit: 'Credit cards', other: 'Other' };
 
 /**
@@ -2099,11 +2143,13 @@ function WalletsSection({
       /* not remembered */
     }
   };
+  const [peek, setPeek] = useState<string | null>(null);
   const kinds = ACCOUNT_KIND_ORDER.filter((k) => accounts.some((a) => a.kind === k));
   const assets = accounts.reduce((n, a) => n + Math.max(0, bal.get(a.id) ?? 0), 0);
   const debts = accounts.reduce((n, a) => n + Math.min(0, bal.get(a.id) ?? 0), 0);
   const query = q.trim().toLowerCase();
   const shown = accounts.filter((a) => (filter === 'all' || a.kind === filter) && (!query || a.name.toLowerCase().includes(query) || KIND_GROUP[a.kind].toLowerCase().includes(query)));
+  const peekId = peek && shown.some((a) => a.id === peek) ? peek : shown[shown.length - 1]?.id;
 
   return (
     <section className="wallets" aria-label={tr("Wallets and balances")}>
@@ -2148,7 +2194,7 @@ function WalletsSection({
         </div>
         {accounts.length > 0 && (
           <div className="wallet-view-row">
-            <p className="hold-hint">{tr("Press and hold a card to remove it.")}</p>
+            <p className="hold-hint">{view === 'stack' ? tr("Tap or slide a card to see its balance.") : tr("Press and hold a card to remove it.")}</p>
             <div className="segmented wallet-view" role="group" aria-label={tr("Layout")}>
               {(
                 [
@@ -2189,7 +2235,7 @@ function WalletsSection({
                     { key: 'remove', label: tr("Remove card"), icon: <Trash size={16} aria-hidden />, danger: true, run: () => onDelete(a) }
                   ];
                   return (
-                    <HoldArea key={a.id} className="wallet-cell" title={a.name} onDelete={() => onDelete(a)} items={items}>
+                    <HoldArea key={a.id} className={`wallet-cell ${view === 'stack' && peekId === a.id ? 'peek' : ''}`} title={a.name} onDelete={() => onDelete(a)} items={items}>
                       {view === 'list' ? (
                         <button type="button" className="wallet-row" onClick={() => onOpen(a.id)} aria-label={tr("{0}, balance {1}. Press and hold for more.", [a.name, money(b)])}>
                           <span className="wallet-row-logo" style={lookStyle(accountLook(a))}>
@@ -2203,6 +2249,20 @@ function WalletsSection({
                           <ChevronRight size={16} className="dim" aria-hidden />
                         </button>
                       ) : (
+                      view === 'stack' ? (
+                        <StackSlide onSlide={() => setPeek(a.id)}>
+                          <WalletCard
+                            hidden={hidden}
+                            account={a}
+                            balance={b}
+                            currency={currency}
+                            // In the pile: the first tap pulls the card out to show its balance, the next opens it.
+                            onOpen={() => (peekId === a.id ? onOpen(a.id) : setPeek(a.id))}
+                            label={peekId === a.id ? tr("{0}, balance {1}. Press and hold for more.", [a.name, money(b)]) : tr("{0}. Tap to show the balance.", [a.name])}
+                            menu={{ title: a.name, items }}
+                          />
+                        </StackSlide>
+                      ) : (
                       <WalletCard
                         hidden={hidden}
                         account={a}
@@ -2212,7 +2272,7 @@ function WalletsSection({
                         label={tr("{0}, balance {1}. Press and hold for more.", [a.name, money(b)])}
                         menu={{ title: a.name, items }}
                       />
-                      )}
+                      ))}
                     </HoldArea>
                   );
                 })}
