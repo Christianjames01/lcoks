@@ -10861,3 +10861,224 @@ button.mp-card {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+
+/* logos that are not full square app icons (QR Ph, Palawan): smaller, on white */
+.wcard-logo[data-pad] img,
+.entry-logo[data-pad] img {
+  object-fit: contain;
+  padding: 10%;
+  box-sizing: border-box;
+}
+
+/* ===================== Bank & e-wallet directory (WalletProviderPicker.tsx) == */
+.provider-picker { gap: 16px; }
+.pv-search { border-radius: 12px; }
+.pv-chips { margin: -4px 0 -2px; }
+.pv-head {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 2px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+/* iPhone home-screen grid: the official app icon with its name underneath */
+.pv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 16px 8px;
+}
+.pv-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.pv-app-icon {
+  position: relative;
+  display: block;
+  transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+.pv-app:active .pv-app-icon { transform: scale(0.9); }
+.pv-app[aria-checked='true'] .pv-icon { box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 4.5px var(--fg), 0 6px 16px rgba(0, 0, 0, 0.18); }
+.pv-check {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: 0 0 0 2px var(--bg);
+  animation: pv-pop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+}
+@keyframes pv-pop { from { transform: scale(0.3); opacity: 0; } }
+.pv-app-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: center;
+}
+.pv-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+.pv-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pv-icon[data-pad] img { object-fit: contain; padding: 10%; box-sizing: border-box; }
+.pv-letter { font-weight: 800; line-height: 1; }
+
+/* iOS grouped lists: search results, your accounts */
+.pv-rows, .pv-mine {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.pv-rows > li + li, .pv-mine > li + li { border-top: 1px solid var(--border); }
+.pv-row, .pv-acc, .pv-custom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.pv-row:active, .pv-acc:active:not(:disabled) { background: var(--bg); }
+.pv-acc:disabled { cursor: default; }
+.pv-acc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pv-acc-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 600; }
+.pv-acc-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.pv-acc-bal { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pv-chev { flex: none; color: var(--muted); opacity: 0.7; }
+.pv-acc-logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.pv-acc-logo .wcard-logo,
+.pv-acc-logo .wcard-logo:has(img) {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  box-shadow: none;
+  font-size: 17px;
+}
+.pv-acc-logo .wcard-logo:not(:has(img)) { background: transparent; color: #fff; }
+.pv-cards { margin: 0 0 8px 64px; padding: 0 12px 0 0; list-style: none; }
+.pv-cards li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px dashed var(--border); }
+.pv-cards .pv-acc-main b { font-size: 13px; }
+.pv-cards .pv-acc-main span { font-size: 11.5px; }
+.pv-mini {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 25px;
+  border-radius: 5px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.pv-mini::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 8px;
+  width: 9px;
+  height: 7px;
+  border-radius: 2px;
+  background: linear-gradient(135deg, #f6e3a1, #b8892e);
+}
+.pv-cards .wcard-mc { width: 26px; height: auto; }
+.pv-cards .wcard-visa { font-size: 12px; color: #1a1f71; font-weight: 900; font-style: italic; text-shadow: none; }
+:root[data-theme='dark'] .pv-cards .wcard-visa { color: #fff; }
+.pv-custom { border: 1.5px dashed var(--border-strong, var(--border)); border-radius: 14px; }
+.pv-custom[aria-pressed='true'] { border-style: solid; border-color: var(--fg); }
+.pv-plus {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--fg);
+  color: var(--bg);
+}
+.pv-note { margin: 0; font-size: 11.5px; line-height: 1.4; text-align: center; color: var(--muted); }
+/* accounts list (Accounts dialog): logo instead of a generic icon */
+.tx-row > .pv-acc-logo { width: 36px; height: 36px; border-radius: 9px; }
+.tx-row > .pv-acc-logo .wcard-logo { width: 36px; height: 36px; border-radius: 9px; }
+
+/* Cash on hand: black card with a soft mint ring (pattern 'ring') */
+.wcard-deco[data-pattern='ring']::before {
+  content: '';
+  position: absolute;
+  right: -26%;
+  top: -40%;
+  width: 78%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 11cqw solid color-mix(in srgb, var(--wc-accent, #34d399) 15%, transparent);
+}
+.wcard-deco[data-pattern='ring']::after { content: none; }
+.wcard-cur {
+  align-self: flex-end;
+  padding: 0.35em 0.75em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wc-accent, #34d399) 16%, transparent);
+  color: #6ee7b7;
+  font-size: clamp(8px, 5.2cqw, 12px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-shadow: none;
+}
+
+/* Card faces drawn after the bank's real card (CardArt.tsx): the drawing carries the
+   wordmark, so the logo + name row is hidden and the account name sits above the balance. */
+.wcard-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.wcard.has-art::after {
+  background: radial-gradient(120% 90% at 0% 0%, rgba(255, 255, 255, 0.08), transparent 55%);
+}
+.wcard.has-art .wcard-top > * {
+  visibility: hidden;
+}
+.wcard.has-art .wcard-label {
+  letter-spacing: 0.06em;
+}
+.wface.has-art .wface-brand {
+  visibility: hidden;
+}

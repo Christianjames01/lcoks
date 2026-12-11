@@ -248,7 +248,7 @@ export function BankCard({ entry, spec, revealSeconds }: { entry: EntryView; spe
                 </div>
               </div>
             ) : wallet ? (
-            <div className="face front wface" style={faceStyle} data-ink={wallet.look.text === '#ffffff' ? undefined : 'dark'}>
+            <div className={`face front wface${wallet.look.art && !photos?.front ? ' has-art' : ''}`} style={faceStyle} data-ink={wallet.look.text === '#ffffff' ? undefined : 'dark'}>
               <CardDeco look={wallet.look} letter={letter} />
               <div className="glare" aria-hidden />
               {photos?.front && <img className="face-photo" src={photos.front} alt="" />}

@@ -23,11 +23,11 @@ function websiteOf(entry: EntryView, category: CategoryDef | undefined): string 
  * (logins) or the category icon. `data-vt` lets the row morph into the detail header.
  */
 /** Banks and e-wallets the app knows: their real app icon (falls back to the bank badge). */
-function ProviderLogo({ logo, fallback, size, radius }: { logo: string; fallback: React.ReactNode; size: number; radius: number }) {
+function ProviderLogo({ logo, fallback, size, radius, pad }: { logo: string; fallback: React.ReactNode; size: number; radius: number; pad?: boolean }) {
   const [failed, setFailed] = useState(false);
   if (failed) return <>{fallback}</>;
   return (
-    <span className="entry-logo" style={{ width: size, height: size, borderRadius: radius }}>
+    <span className="entry-logo" data-pad={pad ? '' : undefined} style={{ width: size, height: size, borderRadius: radius }}>
       <img src={logo} alt="" draggable={false} onError={() => setFailed(true)} />
     </span>
   );
@@ -42,7 +42,7 @@ export function EntryIcon({ entry, category, size = 34 }: { entry: EntryView; ca
     const p = ['banking', 'cards', 'wallets'].includes(entry.categoryId) ? detectProvider(`${brand ?? ''} ${entry.title}`) : undefined;
     return (
       <span className="entry-icon" data-vt="icon">
-        {p ? <ProviderLogo logo={p.logo} fallback={badge} size={size} radius={radius} /> : badge}
+        {p ? <ProviderLogo logo={p.logo} fallback={badge} size={size} radius={radius} pad={p.pad} /> : badge}
       </span>
     );
   }

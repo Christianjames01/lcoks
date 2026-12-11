@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import type { MoneyAccount } from '../../shared/money';
 import { accountLook, accountNetwork, type CardLook } from '../../shared/walletProviders';
 import { ActionSheet, type ActionItem } from './HoldActions';
+import { CardArt, hasCardArt } from './CardArt';
 
 import { tr } from '../../shared/i18n';
 
@@ -16,7 +17,7 @@ export function CardLogo({ look, letter }: { look: CardLook; letter: string }) {
   const [, setFailed] = useState(0);
   const src = look.logo && !missingLogos.has(look.logo) ? look.logo : undefined;
   return (
-    <span className="wcard-logo" aria-hidden>
+    <span className="wcard-logo" data-pad={look.pad && src ? '' : undefined} aria-hidden>
       {src ? (
         <img
           src={src}
@@ -41,6 +42,8 @@ export function lookStyle(look: CardLook): React.CSSProperties {
 
 /** The look's pattern (circles, waves, lines…), drawn in CSS. */
 export function CardDeco({ look, letter }: { look: CardLook; letter: string }) {
+  // A bank or e-wallet with a card face drawn after its real card.
+  if (hasCardArt(look.art)) return <CardArt id={look.art} />;
   return <span className="wcard-deco" data-pattern={look.pattern} data-letter={look.letter ?? letter} aria-hidden />;
 }
 
@@ -142,10 +145,11 @@ export function WalletCard({
   const amount = hidden ? hiddenAmount(currency) : cardAmount(credit ? Math.abs(balance) : balance, currency);
   const letter = (account.name.trim()[0] ?? '?').toUpperCase();
   const radio = checked !== undefined;
+  const art = !account.picture && hasCardArt(look.art);
 
   return (
     <div
-      className={`wcard ${account.picture ? 'has-photo' : ''} ${radio && checked ? 'checked' : ''} ${className ?? ''}`}
+      className={`wcard ${account.picture ? 'has-photo' : art ? 'has-art' : ''} ${radio && checked ? 'checked' : ''} ${className ?? ''}`}
       data-ink={look.text === '#ffffff' ? undefined : 'dark'}
       style={lookStyle(look)}
     >
@@ -161,12 +165,12 @@ export function WalletCard({
         </div>
         <div className="wcard-bottom">
           <div className="wcard-bal">
-            <span className="wcard-label">{credit ? tr("Balance owed") : tr("Balance")}</span>
+            <span className="wcard-label">{art ? account.name : credit ? tr("Balance owed") : account.kind === 'cash' ? tr("On hand") : tr("Balance")}</span>
             <span className={`wcard-amount ${hidden ? 'is-hidden' : ''} ${amount.length > 11 ? 'xlong' : amount.length > 8 ? 'long' : ''}`} title={amount}>
               {amount}
             </span>
           </div>
-          {network !== 'none' && <NetworkMark network={network} />}
+          {network !== 'none' ? <NetworkMark network={network} /> : account.kind === 'cash' && <span className="wcard-cur">{currency}</span>}
         </div>
       </div>
       {onOpen && (

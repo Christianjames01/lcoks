@@ -83,7 +83,7 @@ import { COFFEE, usualCoffee } from '../../shared/coffee';
 import { accountMoves, budgetFor, budgetNudge, type Transfer } from '../../shared/plans';
 import { ExpenseSearch, ReceiptButton, ReceiptCard, SplitBill, TransferEditor, TransferRow, useReceiptScan } from '../components/MoneyMore';
 import { PlanDialogs, PlansBar, type PlanView } from '../components/MoneyPlans';
-import type { VaultSnapshot } from '../../shared/types';
+import type { EntryView, VaultSnapshot } from '../../shared/types';
 import type { ReceiptDetails } from '../../shared/receipt';
 import { ConfirmDialog, Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
@@ -800,6 +800,7 @@ export function MoneyView({ snap, mobile, onChanged, addRequest, onAddHandled }:
       {managing && (
         <AccountsDialog
           accounts={snap.accounts}
+          entries={snap.entries}
           balances={accountBalances}
           money={money}
           currency={currency}
@@ -1642,6 +1643,7 @@ export function AccountIcon({ kind, size = 16 }: { kind: AccountKind; size?: num
 /** Add, rename, set the starting balance of, or remove accounts. */
 function AccountsDialog({
   accounts,
+  entries,
   balances: bal,
   money,
   currency,
@@ -1650,6 +1652,7 @@ function AccountsDialog({
   onOpen
 }: {
   accounts: MoneyAccount[];
+  entries: EntryView[];
   balances: Map<string, number>;
   money: (v: number) => string;
   currency: string;
@@ -1687,8 +1690,8 @@ function AccountsDialog({
             {accounts.map((a) => (
               <li key={a.id}>
                 <button type="button" className="tx-row" onClick={() => onOpen(a.id)}>
-                  <span className="tx-icon">
-                    <AccountIcon kind={a.kind} />
+                  <span className="pv-acc-logo" style={{ background: accountLook(a).background }}>
+                    <CardLogo look={accountLook(a)} letter={(a.name.trim()[0] ?? '?').toUpperCase()} />
                   </span>
                   <span className="row-main">
                     <span className="row-title" style={{ display: 'block' }}>
@@ -1709,6 +1712,14 @@ function AccountsDialog({
         <AccountEditor
           account={editing === 'new' ? null : editing}
           currency={currency}
+          accounts={accounts}
+          entries={entries}
+          balances={bal}
+          money={money}
+          onOpenAccount={(a) => {
+            setEditing(null);
+            onOpen(a.id);
+          }}
           onClose={() => setEditing(null)}
           onRemove={editing !== 'new' ? () => setRemoving(editing) : undefined}
           onSaved={async () => {
@@ -1748,10 +1759,21 @@ function AccountEditor({
   currency,
   onClose,
   onSaved,
-  onRemove
+  onRemove,
+  accounts,
+  entries,
+  balances,
+  money,
+  onOpenAccount
 }: {
   account: MoneyAccount | null;
   currency: string;
+  /** Accounts you already have, entries and amounts: listed on top of the bank / e-wallet picker. */
+  accounts?: MoneyAccount[];
+  entries?: EntryView[];
+  balances?: Map<string, number>;
+  money?: (v: number) => string;
+  onOpenAccount?: (a: MoneyAccount) => void;
   onClose: () => void;
   onSaved: () => Promise<void>;
   onRemove?: () => void;
@@ -1851,7 +1873,11 @@ function AccountEditor({
       {choosing ? (
         <WalletProviderPicker
           value={providerId || undefined}
-          currency={currency}
+          accounts={account ? undefined : accounts}
+          entries={entries}
+          balances={balances}
+          money={money}
+          onOpenAccount={onOpenAccount}
           onPick={(p, customName) => {
             const before = provider?.name;
             if (p) {
