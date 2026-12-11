@@ -1,4 +1,4 @@
-import { CircleAlert, Fingerprint, KeyRound } from 'lucide-react';
+import { CircleAlert, Delete, Fingerprint } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { QuickUnlockStatus } from '../../shared/api';
 import { api } from '../lib/api';
@@ -28,7 +28,6 @@ export function QuickUnlockPanel({
   const [error, setError] = useState<string | null>(null);
   const prompted = useRef(false);
   const bioPending = useRef(false);
-  const pinRef = useRef<HTMLInputElement>(null);
 
   const fingerprint = useCallback(async (mode: 'biometric' | 'credential' = 'biometric') => {
     if (bioPending.current) return;
@@ -55,8 +54,6 @@ export function QuickUnlockPanel({
         prompted.current = true;
         // Small delay lets Android finish bringing the app to the foreground.
         setTimeout(() => void fingerprint(), 300);
-      } else if (status.pin && !status.biometric) {
-        pinRef.current?.focus();
       }
     };
     maybePrompt();
@@ -73,46 +70,64 @@ export function QuickUnlockPanel({
     setPin('');
     setError(r.message);
     if (r.code !== 'WRONG_PIN') onStatusChanged();
-    requestAnimationFrame(() => pinRef.current?.focus());
   };
 
+  // PIN: typed with the on-screen keypad, or a hardware keyboard.
+  const press = (d: string) => {
+    if (pinBusy || pin.length >= 4) return;
+    setError(null);
+    const v = pin + d;
+    setPin(v);
+    if (v.length === 4) void submitPin(v);
+  };
+  useEffect(() => {
+    if (!status.pin) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest('input, textarea')) return;
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === 'Backspace') setPin((p) => p.slice(0, -1));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const KEYS: [string, string][] = [
+    ['1', ''], ['2', 'ABC'], ['3', 'DEF'],
+    ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'],
+    ['7', 'PQRS'], ['8', 'TUV'], ['9', 'WXYZ']
+  ];
+
   return (
-    <div className="stack" style={{ gap: 16, alignItems: 'stretch' }}>
-      {status.biometric && (
-        <div className="quick-buttons">
-          <button type="button" className="btn primary block" onClick={() => void fingerprint('biometric')} disabled={bioBusy}>
-            <Fingerprint size={20} aria-hidden /> {bioBusy ? tr("Waiting…") : tr("Use Face / Fingerprint")}
-          </button>
-          {status.deviceCredential && (
-            <button type="button" className="btn block" onClick={() => void fingerprint('credential')} disabled={bioBusy}>
-              <KeyRound size={18} aria-hidden /> {tr("Use Device Passcode")}
-            </button>
-          )}
-        </div>
-      )}
+    <div className="ios-quick">
       {status.pin && (
-        <div className="field" style={{ marginBottom: 0, alignItems: 'center' }}>
-          <label htmlFor="quick-pin">{status.biometric ? tr("Or enter your PIN") : tr("Enter your PIN")}</label>
-          <input
-            ref={pinRef}
-            id="quick-pin"
-            className="input mono"
-            type="password"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            autoComplete="off"
-            maxLength={4}
-            disabled={pinBusy}
-            value={pin}
-            aria-invalid={!!error || undefined}
-            aria-describedby={error ? 'quick-err' : undefined}
-            onChange={(e) => {
-              const v = e.target.value.replace(/\D/g, '').slice(0, 4);
-              setPin(v);
-              if (v.length === 4) void submitPin(v);
-            }}
-            style={{ letterSpacing: '0.8em', fontSize: 26, textAlign: 'center', maxWidth: 220, height: 56, paddingLeft: '0.8em' }}
-          />
+        <div className="ios-pin" role="group" aria-label={tr("Enter your PIN")}>
+          <div className="ios-pin-label">{tr("Enter PIN")}</div>
+          <div key={error ?? 'ok'} className={`ios-pin-dots ${error ? 'err' : ''}`} aria-live="polite" aria-label={tr("{0} of 4 digits", [pin.length])}>
+            {[0, 1, 2, 3].map((i) => (
+              <i key={i} className={i < pin.length ? 'on' : ''} />
+            ))}
+          </div>
+          <div className="ios-keypad">
+            {KEYS.map(([d, l]) => (
+              <button key={d} type="button" className="ios-key" onClick={() => press(d)} disabled={pinBusy} aria-label={d}>
+                <b>{d}</b>
+                <span>{l || '\u00a0'}</span>
+              </button>
+            ))}
+            {status.biometric ? (
+              <button type="button" className="ios-key ghost" onClick={() => void fingerprint('biometric')} disabled={bioBusy} aria-label={tr("Use fingerprint")}>
+                <Fingerprint size={28} aria-hidden />
+              </button>
+            ) : (
+              <span />
+            )}
+            <button type="button" className="ios-key" onClick={() => press('0')} disabled={pinBusy} aria-label="0">
+              <b>0</b>
+            </button>
+            <button type="button" className="ios-key ghost" onClick={() => setPin((p) => p.slice(0, -1))} disabled={pinBusy || !pin} aria-label={tr("Delete")}>
+              <Delete size={26} aria-hidden />
+            </button>
+          </div>
         </div>
       )}
       {pinBusy && (
@@ -121,12 +136,22 @@ export function QuickUnlockPanel({
         </div>
       )}
       {error && (
-        <div id="quick-err" className="error-text" role="alert" style={{ justifyContent: 'center', textAlign: 'center' }}>
-          <CircleAlert size={14} aria-hidden /> {error}
+        <div id="quick-err" className="ios-err center" role="alert">
+          <CircleAlert size={15} aria-hidden /> <span>{error}</span>
         </div>
       )}
-      <button type="button" className="linkish" style={{ alignSelf: 'center' }} onClick={onUsePassword}>
-        {tr("Use master password instead")}
+      {status.biometric && !status.pin && (
+        <button type="button" className="ios-btn" onClick={() => void fingerprint('biometric')} disabled={bioBusy}>
+          <Fingerprint size={21} aria-hidden /> {bioBusy ? tr("Waiting…") : tr("Unlock with Fingerprint")}
+        </button>
+      )}
+      {status.biometric && status.deviceCredential && (
+        <button type="button" className="ios-btn plain" onClick={() => void fingerprint('credential')} disabled={bioBusy}>
+          {tr("Use Device Passcode")}
+        </button>
+      )}
+      <button type="button" className="ios-btn plain" onClick={onUsePassword}>
+        {tr("Use Master Password")}
       </button>
     </div>
   );

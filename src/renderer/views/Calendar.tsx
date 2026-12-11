@@ -2,7 +2,6 @@ import {
   AlarmClock,
   Bell,
   BellOff,
-  CalendarPlus,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -14,8 +13,6 @@ import {
   Repeat as RepeatIcon,
   Search,
   Settings2,
-  Square,
-  SquareCheck,
   Trash2,
   X,
   Flag
@@ -151,6 +148,7 @@ export function CalendarView({
   };
   const [selected, setSelected] = useState(today);
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [editor, setEditor] = useState<{ series?: CalendarEvent; occDay?: string; input: CalendarEventInput } | null>(null);
   const [detail, setDetail] = useState<{ eventId: string; day: string } | null>(null);
@@ -266,7 +264,7 @@ export function CalendarView({
 
   const heading =
     view === 'month' || view === 'agenda'
-      ? parseDay(selected).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+      ? parseDay(selected).toLocaleDateString(undefined, selected.slice(0, 4) === today.slice(0, 4) ? { month: 'long' } : { month: 'long', year: 'numeric' })
       : view === 'week'
         ? weekLabel(startOfWeek(selected))
         : formatDay(selected, { weekday: 'long', month: 'long', day: 'numeric' });
@@ -274,46 +272,81 @@ export function CalendarView({
   const detailOcc = detail ? occurrencesInRange(events, detail.day, detail.day).find((o) => o.event.id === detail.eventId && o.day === detail.day) : undefined;
 
   return (
-    <div className="page calendar-page">
+    <div className="page calendar-page ios-cal">
       <div className="page-narrow">
-        {!mobile && <h1 className="h1 money-title">{tr("Calendar")}</h1>}
-
-        <div className="evc-search" role="search">
-          <div className="evc-search-box">
-            <Search size={16} aria-hidden />
-            <input
-              className="input"
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={tr("Search events, dates, categories…")}
-              aria-label={tr("Search calendar")}
-              autoComplete="off"
-              maxLength={120}
-            />
-            {query && (
-              <button type="button" className="icon-btn" onClick={() => setQuery('')} aria-label={tr("Clear search")}>
-                <X size={14} />
+        <div className="ical-nav">
+          <div className="ical-nav-l">
+            <button type="button" className="ical-ic" onClick={() => move(-1)} aria-label={tr("Previous {0}", [view === 'agenda' ? 'month' : view])}>
+              <ChevronLeft size={22} />
+            </button>
+            <button type="button" className="ical-ic" onClick={() => move(1)} aria-label={tr("Next {0}", [view === 'agenda' ? 'month' : view])}>
+              <ChevronRight size={22} />
+            </button>
+            {selected !== today && (
+              <button type="button" className="ical-today" onClick={() => setSelected(today)}>
+                {tr("Today")}
               </button>
             )}
           </div>
-          <div className="evc-filters" role="group" aria-label={tr("Filter events")}>
-            {(
-              [
-                ['all', tr("All events")],
-                ['today', tr("Today")],
-                ['upcoming', tr("Upcoming")],
-                ['overdue', tr("Overdue")],
-                ['reminders', tr("With reminders")],
-                ['completed', tr("Completed")]
-              ] as [Filter, string][]
-            ).map(([f, label]) => (
-              <button key={f} type="button" className="evc-chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-                {label}
+          <div className="ical-nav-r">
+            <button type="button" className={`ical-ic ${holidaysOn_ ? 'on' : ''}`} aria-pressed={holidaysOn_} onClick={() => setHolidaysOn(!holidaysOn_)} title={tr("Show Philippine holidays")} aria-label={tr("Show Philippine holidays")}>
+              <Flag size={19} />
+            </button>
+            <button type="button" className={`ical-ic ${searchOpen || searching ? 'on' : ''}`} onClick={() => setSearchOpen((v) => !v)} aria-expanded={searchOpen} aria-label={tr("Search calendar")}>
+              <Search size={20} />
+            </button>
+            <button type="button" className="ical-ic" onClick={() => setSettingsOpen(true)} aria-label={tr("Reminder settings")} title={tr("Reminder settings")}>
+              <Settings2 size={20} />
+            </button>
+            {!mobile && (
+              <button type="button" className="ical-ic" onClick={() => openNew(selected)} aria-label={tr("Add event")} title={tr("Add event")}>
+                <Plus size={22} />
               </button>
-            ))}
+            )}
           </div>
         </div>
+        <h1 className="ical-large" aria-live="polite">
+          {heading}
+        </h1>
+
+        {(searchOpen || searching) && (
+          <div className="evc-search ical-search" role="search">
+            <div className="itk-search">
+              <Search size={17} aria-hidden />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={tr("Search events, dates, categories…")}
+                aria-label={tr("Search calendar")}
+                autoComplete="off"
+                maxLength={120}
+                autoFocus
+              />
+              {query && (
+                <button type="button" className="itk-clear" onClick={() => setQuery('')} aria-label={tr("Clear search")}>
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+            <div className="evc-filters" role="group" aria-label={tr("Filter events")}>
+              {(
+                [
+                  ['all', tr("All events")],
+                  ['today', tr("Today")],
+                  ['upcoming', tr("Upcoming")],
+                  ['overdue', tr("Overdue")],
+                  ['reminders', tr("With reminders")],
+                  ['completed', tr("Completed")]
+                ] as [Filter, string][]
+              ).map(([f, label]) => (
+                <button key={f} type="button" className="evc-chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {searching ? (
           <section className="card evc-panel" aria-label={tr("Search results")}>
@@ -327,6 +360,7 @@ export function CalendarView({
                 onClick={() => {
                   setQuery('');
                   setFilter('all');
+                  setSearchOpen(false);
                 }}
               >
                 {tr("Clear")}
@@ -336,42 +370,17 @@ export function CalendarView({
           </section>
         ) : (
           <>
-            <header className="money-head evc-head">
-              <div className="month-switch" role="group" aria-label={tr("Date")}>
-                <button type="button" className="icon-btn" onClick={() => move(-1)} aria-label={tr("Previous {0}", [view === 'agenda' ? 'month' : view])}>
-                  <ChevronLeft size={18} />
-                </button>
-                <span className="month-label evc-label" aria-live="polite">
-                  {heading}
-                </span>
-                <button type="button" className="icon-btn" onClick={() => move(1)} aria-label={tr("Next {0}", [view === 'agenda' ? 'month' : view])}>
-                  <ChevronRight size={18} />
-                </button>
-              </div>
-              {selected !== today && (
-                <button type="button" className="btn sm" onClick={() => setSelected(today)}>
-                  {tr("Today")}
-                </button>
-              )}
-              <button type="button" className={`btn sm hol-toggle${holidaysOn_ ? ' on' : ''}`} aria-pressed={holidaysOn_} onClick={() => setHolidaysOn(!holidaysOn_)} title={tr("Show Philippine holidays")}>
-                <Flag size={14} aria-hidden /> {tr("PH holidays")}
-              </button>
-              <button type="button" className="icon-btn" onClick={() => setSettingsOpen(true)} aria-label={tr("Reminder settings")} title={tr("Reminder settings")}>
-                <Settings2 size={18} />
-              </button>
-            </header>
-
-            <div className="segmented evc-views" role="tablist" aria-label={tr("Calendar view")}>
+            <div className="ical-seg" role="tablist" aria-label={tr("Calendar view")}>
               {(
                 [
-                  ['month', tr("Month")],
-                  ['week', tr("Week")],
                   ['day', tr("Day")],
-                  ['agenda', tr("Agenda")]
+                  ['week', tr("Week")],
+                  ['month', tr("Month")],
+                  ['agenda', tr("List")]
                 ] as [View, string][]
               ).map(([v, l]) => (
-                <button key={v} type="button" role="tab" aria-selected={view === v} aria-pressed={view === v} onClick={() => setView(v)}>
-                  {tr(l)}
+                <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
+                  {l}
                 </button>
               ))}
             </div>
@@ -442,13 +451,6 @@ export function CalendarView({
           </>
         )}
 
-        {!mobile && (
-          <div className="evc-add-row">
-            <button type="button" className="btn primary" onClick={() => openNew(selected)}>
-              <CalendarPlus size={16} aria-hidden /> {tr("Add event")}
-            </button>
-          </div>
-        )}
       </div>
 
       {detailOcc && (
@@ -818,10 +820,13 @@ function DayPanel({
       />
       {tasks.length > 0 && (
         <div className="evc-tasks">
-          <h3 className="evc-tasks-title">{tr("Tasks due")}</h3>
+          <h3 className="evc-tasks-title">{tr("Tasks")}</h3>
           <ul className="evc-list">
             {tasks.map((t) => (
-              <li key={t.id} className={`evc-item evc-task ${t.completed ? 'done' : ''}`}>
+              <li key={t.id} className={`evc-item evc-task ical-item ${t.completed ? 'done' : ''}`}>
+                <span className="ical-time" aria-hidden>
+                  <b>{t.dueTime ? formatTime(t.dueTime) : tr("any time")}</b>
+                </span>
                 <button
                   type="button"
                   className="evc-check"
@@ -830,7 +835,7 @@ function DayPanel({
                   aria-label={t.completed ? tr("Mark task {0} as not done", [t.title]) : tr("Complete task {0}", [t.title])}
                   onClick={() => onToggleTask(t)}
                 >
-                  {t.completed ? <SquareCheck size={22} aria-hidden /> : <Square size={22} aria-hidden />}
+                  <span className={`ical-ring ${t.completed ? 'on' : ''}`} />
                 </button>
                 <button type="button" className="evc-item-main" onClick={() => onOpenTask(t.id)}>
                   <span className="evc-item-title">{t.title}</span>
@@ -877,7 +882,18 @@ function OccurrenceList({
         const overdue = isOverdue(o, now);
         const reminders = o.event.reminders.filter((r) => r.enabled).length;
         return (
-          <li key={o.key} className={`evc-item ${o.done ? 'done' : ''}`} style={{ ['--ev' as string]: cat.color }}>
+          <li key={o.key} className={`evc-item ical-item ${o.done ? 'done' : ''}`} style={{ ['--ev' as string]: cat.color }}>
+            <span className="ical-time" aria-hidden>
+              {o.event.allDay || o.day !== o.endDay ? (
+                <b>{tr("all-day")}</b>
+              ) : (
+                <>
+                  <b>{formatTime(o.event.startTime)}</b>
+                  {formatTime(o.event.endTime)}
+                </>
+              )}
+            </span>
+            <span className="ical-bar" aria-hidden />
             <button
               type="button"
               className="evc-check"

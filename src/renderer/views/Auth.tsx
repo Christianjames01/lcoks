@@ -1,5 +1,5 @@
-import { ArrowLeft, CircleAlert, Copy, FolderOpen, Info, KeyRound, Lock, LockOpen, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ArrowLeft, ChevronRight, CircleAlert, Copy, FolderOpen, Info, KeyRound, Lightbulb, Lock, LockOpen, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { QuickUnlockStatus } from '../../shared/api';
 import { estimateStrength } from '../../shared/strength';
 import { Dialog } from '../components/Dialog';
@@ -29,31 +29,6 @@ function Aura() {
       <i />
       <i />
       <i />
-    </div>
-  );
-}
-
-/** Big clock and date, like a phone lock screen. */
-function LockClock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 10_000);
-    return () => clearInterval(t);
-  }, []);
-  const parts = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).formatToParts(now);
-  const time = parts
-    .filter((p) => p.type !== 'dayPeriod')
-    .map((p) => p.value)
-    .join('')
-    .trim();
-  const period = parts.find((p) => p.type === 'dayPeriod')?.value;
-  return (
-    <div className="lock-clock" aria-hidden>
-      <div className="lock-date">{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
-      <div className="lock-time">
-        {time}
-        {period && <span className="lock-period">{period}</span>}
-      </div>
     </div>
   );
 }
@@ -367,19 +342,20 @@ export function Unlock({ hasHint, hasRecoveryKey, onUnlocked }: { hasHint: boole
     }
   };
 
+  const [shake, setShake] = useState(0);
+  useEffect(() => {
+    if (error) setShake((n) => n + 1);
+  }, [error]);
+
   return (
-    <main className="auth auth-lock">
-      <Aura />
-      <LockClock />
-      <form className="auth-card lock-card" onSubmit={submit}>
-        <Logo />
-        <h1 className="auth-title">{tr("VaultLocks")}</h1>
-        <p className="auth-sub">
-          <span className="status-pill locked" role="status">
-            <Lock size={11} strokeWidth={2.2} aria-hidden /> {tr("Locked")}
-          </span>
-          {tr("Your data stays on this device.")}
-        </p>
+    <main className="auth ios-lock">
+      <div className="ios-lock-glow" aria-hidden />
+      <form className="ios-lock-card" onSubmit={submit}>
+        <div className="ios-lock-head">
+          <Logo />
+          <h1 className="ios-lock-title">{showQuick ? tr("VaultLocks Is Locked") : tr("Enter Master Password")}</h1>
+          <p className="ios-lock-sub">{showQuick ? tr("Unlock to see your passwords, cards and money.") : tr("Your password never leaves this device.")}</p>
+        </div>
 
         {quick === null ? (
           <div className="row-flex" style={{ justifyContent: 'center' }}>
@@ -388,91 +364,164 @@ export function Unlock({ hasHint, hasRecoveryKey, onUnlocked }: { hasHint: boole
         ) : showQuick ? (
           <QuickUnlockPanel status={quick} onUnlocked={onUnlocked} onUsePassword={() => setUsePassword(true)} onStatusChanged={loadQuick} />
         ) : (
-        <>
-        <label htmlFor="unlock-pw" className="sr-only">
-          {tr("Master password")}
-        </label>
-        <PasswordInput
-          id="unlock-pw"
-          value={pw}
-          onChange={setPw}
-          placeholder={tr("Master password")}
-          autoFocus
-          mono={false}
-          invalid={!!error}
-          describedBy={error ? 'unlock-err' : undefined}
-          autoComplete="current-password"
-        />
-        {error && (
-          <div id="unlock-err" className="error-text" role="alert" style={{ marginTop: 10, alignItems: 'flex-start' }}>
-            <CircleAlert size={14} aria-hidden style={{ marginTop: 3, flex: 'none' }} />
-            <span>{wait > 0 ? tr("Too many attempts. Try again in {0} seconds.", [wait]) : error}</span>
-          </div>
-        )}
-
-        <button type="submit" className="btn primary wide block" style={{ marginTop: 16 }} disabled={busy || !pw || wait > 0}>
-          {busy ? (
-            <>
-              <span className="spinner" aria-hidden /> {tr("Unlocking…")}
-            </>
-          ) : (
-            tr("Unlock")
-          )}
-        </button>
-        </>
-        )}
-
-        <div className="lock-links">
-          {hasHint && (
-            <button
-              type="button"
-              className="lock-link"
-              onClick={async () => {
-                const r = await api.app.getHint();
-                setHint(r.ok ? (r.value ?? tr("(no hint)")) : '(unavailable)');
-              }}
-            >
-              {tr("Show hint")}
-            </button>
-          )}
-          <button type="button" className="lock-link" onClick={() => setShowForgot((v) => !v)} aria-expanded={showForgot}>
-            {tr("Forgot password?")}
-          </button>
-          <button type="button" className="lock-link" onClick={() => setRestoring(true)}>
-            {tr("Restore backup")}
-          </button>
-        </div>
-
-        {hint && (
-          <div className="notice" style={{ marginTop: 16 }} role="status">
-            <Info size={15} aria-hidden />
-            <span>
-              <strong style={{ color: 'var(--fg)' }}>{tr("Hint:")}</strong> <span className="selectable">{hint}</span>
-            </span>
-          </div>
-        )}
-
-        {showForgot && (
-          <div className="auth-note" role="note">
-            {hasRecoveryKey ? (
-              <>
-                <p style={{ margin: '0 0 12px' }}>
-                  {tr("Use your 32-character recovery key to set a new master password without erasing any data inside your vault.")}
-                </p>
-                <button type="button" className="btn block" onClick={() => setResetting(true)}>
-                  <KeyRound size={15} aria-hidden /> {tr("Reset password with recovery key")}
+          <div className="ios-lock-form">
+            <label htmlFor="unlock-pw" className="sr-only">
+              {tr("Master password")}
+            </label>
+            <div key={shake} className={`ios-field ${error ? 'err' : ''}`}>
+              <PasswordInput
+                id="unlock-pw"
+                value={pw}
+                onChange={(v) => {
+                  setPw(v);
+                  if (error && wait <= 0) setError(null);
+                }}
+                placeholder={tr("Master Password")}
+                autoFocus
+                mono={false}
+                invalid={!!error}
+                describedBy={error ? 'unlock-err' : undefined}
+                autoComplete="current-password"
+              />
+            </div>
+            {error && (
+              <div id="unlock-err" className="ios-err" role="alert">
+                <CircleAlert size={15} aria-hidden />
+                <span>{wait > 0 ? tr("Too many attempts. Try again in {0} seconds.", [wait]) : error}</span>
+              </div>
+            )}
+            <div className="ios-lock-links">
+              {hasHint ? (
+                <button
+                  type="button"
+                  className="ios-link"
+                  onClick={async () => {
+                    const r = await api.app.getHint();
+                    setHint(r.ok ? (r.value ?? tr("(no hint)")) : '(unavailable)');
+                  }}
+                >
+                  {tr("Show Hint")}
                 </button>
-              </>
-            ) : (
-              tr("No recovery key was created for this vault. Your master password is never stored anywhere, so nobody — including the developers — can unlock this vault without it or an encrypted backup.")
+              ) : (
+                <span />
+              )}
+              <button type="button" className="ios-link" onClick={() => setShowForgot(true)}>
+                {tr("Forgot Password?")}
+              </button>
+            </div>
+            {hint && (
+              <div className="ios-hint" role="status">
+                <Info size={15} aria-hidden />
+                <span>
+                  <strong>{tr("Hint:")}</strong> <span className="selectable">{hint}</span>
+                </span>
+              </div>
+            )}
+            <button type="submit" className="ios-btn" disabled={busy || !pw || wait > 0}>
+              {busy ? (
+                <>
+                  <span className="spinner" aria-hidden /> {tr("Unlocking…")}
+                </>
+              ) : (
+                tr("Unlock")
+              )}
+            </button>
+            {usePassword && quick && (quick.biometric || quick.pin) && (
+              <button type="button" className="ios-btn plain" onClick={() => setUsePassword(false)}>
+                {quick.biometric ? tr("Use Fingerprint") : tr("Use PIN")}
+              </button>
             )}
           </div>
         )}
+
+        <div className="ios-lock-foot">
+          <ShieldCheck size={12} aria-hidden /> {tr("Encrypted on this device. No account, no cloud.")}
+        </div>
       </form>
       <QuickAddLocked />
+      {showForgot && (
+        <ForgotSheet
+          hasRecoveryKey={hasRecoveryKey}
+          hasHint={hasHint}
+          onClose={() => setShowForgot(false)}
+          onRecovery={() => {
+            setShowForgot(false);
+            setResetting(true);
+          }}
+          onRestore={() => {
+            setShowForgot(false);
+            setRestoring(true);
+          }}
+          onHint={async () => {
+            setShowForgot(false);
+            setUsePassword(true);
+            const r = await api.app.getHint();
+            setHint(r.ok ? (r.value ?? tr("(no hint)")) : '(unavailable)');
+          }}
+        />
+      )}
       {resetting && <ResetPasswordDialog onClose={() => setResetting(false)} onReset={onUnlocked} />}
       {restoring && <RestoreLockedDialog vaultExists onClose={() => setRestoring(false)} onRestored={onUnlocked} />}
     </main>
+  );
+}
+
+// ------------------------------------------------------ forgot password sheet --
+
+function ForgotSheet({
+  hasRecoveryKey,
+  hasHint,
+  onClose,
+  onRecovery,
+  onRestore,
+  onHint
+}: {
+  hasRecoveryKey: boolean;
+  hasHint: boolean;
+  onClose: () => void;
+  onRecovery: () => void;
+  onRestore: () => void;
+  onHint: () => void;
+}) {
+  const row = (tint: string, icon: ReactNode, title: ReactNode, sub: string, onClick: (() => void) | null) => (
+    <button type="button" className="ios-opt" onClick={onClick ?? undefined} disabled={!onClick}>
+      <span className="ios-opt-tile" style={{ background: tint }}>
+        {icon}
+      </span>
+      <span className="ios-opt-text">
+        <b>{title}</b>
+        <span>{sub}</span>
+      </span>
+      {onClick && <ChevronRight size={15} className="ios-opt-chev" aria-hidden />}
+    </button>
+  );
+  return (
+    <Dialog title={tr("Forgot Password")} onClose={onClose} size="narrow" placement="center">
+      <div className="ios-forgot">
+        <div className="ios-forgot-icon" aria-hidden>
+          <KeyRound size={28} />
+        </div>
+        <h3>{tr("Get Back In")}</h3>
+        <p>{tr("Your master password is never stored, so it can't be sent to you. Choose a way back in.")}</p>
+        <div className="ios-opt-head">{tr("Options")}</div>
+        <div className="ios-opt-list">
+          {row(
+            '#30d158',
+            <KeyRound size={17} aria-hidden />,
+            <>
+              {tr("Recovery Key")} <span className="ios-pill">{tr("Keeps data")}</span>
+            </>,
+            hasRecoveryKey ? tr("Enter your 32-character key and set a new password.") : tr("No recovery key was made for this vault."),
+            hasRecoveryKey ? onRecovery : null
+          )}
+          {row('#0a84ff', <RotateCcw size={17} aria-hidden />, tr("Restore Backup"), tr("Open a backup file with the password it was made with."), onRestore)}
+          {row('#ff9f0a', <Lightbulb size={17} aria-hidden />, tr("Show Hint"), hasHint ? tr("The reminder you saved when you made the vault.") : tr("No hint was saved for this vault."), hasHint ? onHint : null)}
+        </div>
+        <p className="ios-forgot-foot">
+          {tr("Without a recovery key or a backup, nobody can open this vault, not even the developer. That's also what keeps thieves out.")}
+        </p>
+      </div>
+    </Dialog>
   );
 }
 
